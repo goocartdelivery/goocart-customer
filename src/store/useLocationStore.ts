@@ -1,0 +1,504 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { create } from "zustand";
+import { locationService, type LocationUnavailableReason } from "@/services/LocationService";
+import type { Address } from "@/types";
+import { MAX_ADDRESSES, useAddressStore } from "@/store/useAddressStore";
+import { useAuthStore } from "@/store/useAuthStore";
+
+const LEGACY_KEY = "goocart.location.v1";
+const STORAGE_KEY = "goocart.location.v2";
+const DENIED_KEY = "goocart.location.denied.v1";
+export const MAX_SAVED_LOCATIONS = MAX_ADDRESSES;
+
+export type SelectedLocation = {
+  label: string;
+  address: string;
+  city: string;
+  region: string;
+  latitude: number | null;
+  longitude: number | null;
+  street?: string;
+  suburb?: string;
+  state?: string;
+  pincode?: string;
+  country?: string;
+};
+
+export type SavedLocation = SelectedLocation & { id: string };
+
+export type LocationStatus = "idle" | "fetching" | "detected" | "unavailable";
+
+type PersistedV2 = {
+  selectedId: string | null;
+  saved: SavedLocation[];
+};
+
+type LocationState = {
+  selected: SelectedLocation | null;
+  saved: SavedLocation[];
+  selectedId: string | null;
+  hasHydrated: boolean;
+  hasCachedLocation: boolean;
+  isResolving: boolean;
+  status: LocationStatus;
+  statusReason: LocationUnavailableReason | null;
+  deniedAsked: boolean;
+  hydrate: () => Promise<void>;
+  /** Pull server addresses into the location UI (when logged in). */
+  syncWithServer: () => Promise<void>;
+  detectCurrentLocation: (forcePrompt?: boolean) => Promise<boolean>;
+  refreshCurrentLocation: () => Promise<void>;
+  resolveCurrentLocation: () => Promise<boolean>;
+  chooseLocation: (location: SelectedLocation) => Promise<{ ok: true } | { ok: false; reason: "limit" }>;
+  selectSavedLocation: (id: string) => Promise<void>;
+  removeSavedLocation: (id: string) => Promise<void>;
+};
+
+let detectInFlight: Promise<boolean> | null = null;
+let syncInFlight: Promise<void> | null = null;
+
+function newId(): string {
+  return `loc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isLoggedIn(): boolean {
+  return Boolean(useAuthStore.getState().token);
+}
+
+async function persist(selectedId: string | null, saved: SavedLocation[]) {
+  const payload: PersistedV2 = { selectedId, saved };
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+}
+
+function pickSelected(saved: SavedLocation[], selectedId: string | null): SelectedLocation | null {
+  if (!saved.length) return null;
+  const match = selectedId ? saved.find((s) => s.id === selectedId) : null;
+  return match ?? saved[0] ?? null;
+}
+
+function norm(value: string | undefined | null): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+/** Placeholder GPS rows that never got a real place name / address. */
+function isPlaceholderLocation(loc: SelectedLocation): boolean {
+  const label = norm(loc.label);
+  const address = norm(loc.address);
+  const city = norm(loc.city);
+  if (label === "current location") return true;
+  if (!address || address === "current location") {
+    if (!city || city === "current location") return true;
+  }
+  if (/^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(address)) return true;
+  return false;
+}
+
+function coordsKey(lat: number | null | undefined, lng: number | null | undefined): string | null {
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return `${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+function sanitizeSaved(saved: SavedLocation[]): SavedLocation[] {
+  const named = saved.filter((loc) => !isPlaceholderLocation(loc));
+  const namedCoords = new Set(
+    named.map((loc) => coordsKey(loc.latitude, loc.longitude)).filter((k): k is string => Boolean(k)),
+  );
+
+  const cleaned: SavedLocation[] = [];
+  const seenCoords = new Set<string>();
+  const seenLabels = new Set<string>();
+
+  for (const loc of named) {
+    const labelKey = norm(loc.label) || "other";
+    const cKey = coordsKey(loc.latitude, loc.longitude);
+
+    if (seenLabels.has(labelKey)) continue;
+    if (cKey && seenCoords.has(cKey)) continue;
+
+    seenLabels.add(labelKey);
+    if (cKey) seenCoords.add(cKey);
+    cleaned.push(loc);
+  }
+
+  return cleaned
+    .filter((loc) => {
+      if (!isPlaceholderLocation(loc)) return true;
+      const cKey = coordsKey(loc.latitude, loc.longitude);
+      return !(cKey && namedCoords.has(cKey));
+    })
+    .slice(0, MAX_SAVED_LOCATIONS);
+}
+
+function normalizeIncoming(location: SelectedLocation): SelectedLocation {
+  let label = location.label?.trim() || "Other";
+  if (norm(label) === "current location") label = "Other";
+  let address = location.address?.trim() || "";
+  if (norm(address) === "current location") address = "";
+  const city = location.city?.trim() && norm(location.city) !== "current location" ? location.city.trim() : "";
+  if (!address) {
+    address =
+      [location.street, location.suburb, city, location.region || location.state, location.pincode]
+        .map((p) => p?.trim())
+        .filter(Boolean)
+        .join(", ") ||
+      (location.latitude != null && location.longitude != null
+        ? `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`
+        : "Saved place");
+  }
+  return { ...location, label, address, city: city || location.city };
+}
+
+function addressToSaved(a: Address): SavedLocation {
+  const line = [a.line1, a.street, a.landmark, a.city, a.state, a.pincode].map((p) => p?.trim()).filter(Boolean).join(", ");
+  return {
+    id: a.id,
+    label: a.label || "Other",
+    address: line || `${a.latitude.toFixed(5)}, ${a.longitude.toFixed(5)}`,
+    city: a.city || "",
+    region: a.state || "",
+    latitude: a.latitude,
+    longitude: a.longitude,
+    street: a.street,
+    state: a.state,
+    pincode: a.pincode,
+  };
+}
+
+function locationToAddressPayload(loc: SelectedLocation): Omit<Address, "id"> & { isDefault?: boolean } {
+  const user = useAuthStore.getState().user;
+  const house =
+    loc.street?.trim() ||
+    loc.suburb?.trim() ||
+    loc.address.split(",")[0]?.trim() ||
+    loc.label;
+  return {
+    label: loc.label.trim().slice(0, 40) || "Other",
+    line1: house,
+    street: loc.street?.trim() || undefined,
+    city: loc.city?.trim() || "",
+    state: (loc.region || loc.state || "").trim(),
+    pincode: loc.pincode?.trim() || "",
+    contactName: user?.name || "Customer",
+    contactPhone: user?.phone || "",
+    latitude: loc.latitude as number,
+    longitude: loc.longitude as number,
+    isDefault: true,
+  };
+}
+
+async function applyLocal(
+  set: (partial: Partial<LocationState>) => void,
+  saved: SavedLocation[],
+  selectedId: string | null,
+) {
+  const cleaned = sanitizeSaved(saved);
+  const selected = pickSelected(cleaned, selectedId);
+  const sid =
+    selected && "id" in selected ? (selected as SavedLocation).id : cleaned[0]?.id ?? null;
+  await persist(sid, cleaned);
+  set({
+    saved: cleaned,
+    selectedId: sid,
+    selected,
+    hasCachedLocation: cleaned.length > 0,
+    status: selected ? "detected" : "idle",
+    statusReason: null,
+  });
+}
+
+function applyFromAddressStore(set: (partial: Partial<LocationState>) => void) {
+  const { addresses, selectedId } = useAddressStore.getState();
+  const saved = sanitizeSaved(addresses.map(addressToSaved));
+  const selected = pickSelected(saved, selectedId);
+  const sid =
+    selected && "id" in selected ? (selected as SavedLocation).id : saved[0]?.id ?? null;
+  void persist(sid, saved);
+  set({
+    saved,
+    selectedId: sid,
+    selected,
+    hasCachedLocation: saved.length > 0,
+    status: selected ? "detected" : "idle",
+    statusReason: null,
+  });
+}
+
+export const useLocationStore = create<LocationState>((set, get) => ({
+  selected: null,
+  saved: [],
+  selectedId: null,
+  hasHydrated: false,
+  hasCachedLocation: false,
+  isResolving: false,
+  status: "idle",
+  statusReason: null,
+  deniedAsked: false,
+
+  hydrate: async () => {
+    try {
+      const [rawV2, rawLegacy, deniedRaw] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_KEY),
+        AsyncStorage.getItem(LEGACY_KEY),
+        AsyncStorage.getItem(DENIED_KEY),
+      ]);
+
+      let saved: SavedLocation[] = [];
+      let selectedId: string | null = null;
+
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2) as PersistedV2;
+        saved = Array.isArray(parsed.saved) ? parsed.saved : [];
+        selectedId = parsed.selectedId;
+      } else if (rawLegacy) {
+        const legacy = JSON.parse(rawLegacy) as SelectedLocation;
+        if (!isPlaceholderLocation(legacy)) {
+          const id = newId();
+          saved = [{ ...normalizeIncoming(legacy), id }];
+          selectedId = id;
+        }
+        await AsyncStorage.removeItem(LEGACY_KEY);
+      }
+
+      saved = sanitizeSaved(saved.map((s) => ({ ...normalizeIncoming(s), id: s.id })));
+      const selected = pickSelected(saved, selectedId);
+      selectedId = selected && "id" in selected ? (selected as SavedLocation).id : saved[0]?.id ?? null;
+
+      await persist(selectedId, saved);
+      set({
+        saved,
+        selectedId,
+        selected,
+        hasCachedLocation: saved.length > 0,
+        deniedAsked: deniedRaw === "1",
+        hasHydrated: true,
+        status: selected ? "detected" : "idle",
+      });
+
+      // If already signed in, replace local list with DB (and migrate orphans).
+      if (isLoggedIn()) {
+        void get().syncWithServer();
+      }
+    } catch {
+      set({
+        selected: null,
+        saved: [],
+        selectedId: null,
+        hasCachedLocation: false,
+        deniedAsked: false,
+        hasHydrated: true,
+      });
+    }
+  },
+
+  syncWithServer: async () => {
+    if (!isLoggedIn()) return;
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = (async () => {
+      try {
+        await useAddressStore.getState().refresh();
+        let { addresses } = useAddressStore.getState();
+
+        // One-time migrate: local named pins with coords → DB when server is empty.
+        if (addresses.length === 0) {
+          const local = sanitizeSaved(get().saved).filter(
+            (s) =>
+              !isPlaceholderLocation(s) &&
+              s.latitude != null &&
+              s.longitude != null &&
+              Number.isFinite(s.latitude) &&
+              Number.isFinite(s.longitude),
+          );
+          for (const loc of local.slice(0, MAX_SAVED_LOCATIONS)) {
+            try {
+              await useAddressStore.getState().addAddress(locationToAddressPayload(loc));
+            } catch {
+              // Stop on first failure (e.g. limit / network).
+              break;
+            }
+          }
+          addresses = useAddressStore.getState().addresses;
+        }
+
+        applyFromAddressStore(set);
+      } catch {
+        // Keep whatever local/cache already shows.
+      } finally {
+        syncInFlight = null;
+      }
+    })();
+    return syncInFlight;
+  },
+
+  detectCurrentLocation: (forcePrompt = false) => {
+    if (detectInFlight) return detectInFlight;
+    detectInFlight = (async () => {
+      set({ isResolving: true, status: "fetching", statusReason: null });
+      try {
+        const granted = await locationService.hasPermission();
+        if (!granted) {
+          if (!forcePrompt && get().deniedAsked) {
+            set({ isResolving: false, status: "unavailable", statusReason: "permission" });
+            return false;
+          }
+          const ok = await locationService.requestPermission();
+          const canAskAgain = await locationService.canAskAgain();
+          if (!ok) {
+            await AsyncStorage.setItem(DENIED_KEY, "1");
+            set({
+              deniedAsked: true,
+              isResolving: false,
+              status: "unavailable",
+              statusReason: canAskAgain ? "permission" : "permanently-denied",
+            });
+            return false;
+          }
+          await AsyncStorage.removeItem(DENIED_KEY);
+          set({ deniedAsked: false });
+        } else if (get().deniedAsked) {
+          await AsyncStorage.removeItem(DENIED_KEY);
+          set({ deniedAsked: false });
+        }
+
+        const resolution = await locationService.resolve();
+        if (resolution.state !== "success") {
+          set({ isResolving: false, status: "unavailable", statusReason: resolution.state });
+          return false;
+        }
+
+        if (get().saved.length > 0 && get().selected && !isPlaceholderLocation(get().selected!)) {
+          set({ isResolving: false, status: "detected", statusReason: null });
+          return true;
+        }
+
+        set({
+          isResolving: false,
+          status: "detected",
+          statusReason: null,
+          selected: {
+            label: "Other",
+            address: resolution.location.address,
+            city: resolution.location.city,
+            region: resolution.location.region,
+            latitude: resolution.location.latitude,
+            longitude: resolution.location.longitude,
+          },
+        });
+        return true;
+      } catch {
+        set({ isResolving: false, status: "unavailable", statusReason: "unavailable" });
+        return false;
+      } finally {
+        detectInFlight = null;
+      }
+    })();
+    return detectInFlight;
+  },
+
+  refreshCurrentLocation: async () => {
+    // Named pins only — do not auto-create "Current location" rows.
+  },
+
+  resolveCurrentLocation: async () => get().detectCurrentLocation(true),
+
+  chooseLocation: async (location) => {
+    const incoming = normalizeIncoming(location);
+
+    if (isLoggedIn()) {
+      if (
+        incoming.latitude == null ||
+        incoming.longitude == null ||
+        !Number.isFinite(incoming.latitude) ||
+        !Number.isFinite(incoming.longitude)
+      ) {
+        // Fall back to local-only if we somehow lack coordinates.
+      } else {
+        const addrStore = useAddressStore.getState();
+        const labelKey = norm(incoming.label);
+        const incomingCoords = coordsKey(incoming.latitude, incoming.longitude);
+        const existing =
+          addrStore.addresses.find((a) => norm(a.label) === labelKey) ??
+          addrStore.addresses.find(
+            (a) => coordsKey(a.latitude, a.longitude) === incomingCoords,
+          );
+
+        try {
+          if (existing) {
+            await addrStore.updateAddress(existing.id, {
+              ...locationToAddressPayload(incoming),
+              isDefault: true,
+            });
+          } else if (addrStore.addresses.length >= MAX_SAVED_LOCATIONS) {
+            return { ok: false, reason: "limit" };
+          } else {
+            await addrStore.addAddress(locationToAddressPayload(incoming));
+          }
+          applyFromAddressStore(set);
+          return { ok: true };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : "";
+          if (/limit|ADDRESS_LIMIT|409/i.test(msg)) return { ok: false, reason: "limit" };
+          // Fall through to local persist if the API fails (offline).
+        }
+      }
+    }
+
+    // Guest / offline: AsyncStorage only.
+    let saved = sanitizeSaved([...get().saved]);
+    const incomingCoords = coordsKey(incoming.latitude, incoming.longitude);
+    saved = saved.filter((s) => {
+      if (isPlaceholderLocation(s)) return false;
+      const cKey = coordsKey(s.latitude, s.longitude);
+      if (incomingCoords && cKey === incomingCoords) return false;
+      return true;
+    });
+
+    const labelKey = norm(incoming.label);
+    const existingIdx = saved.findIndex((s) => norm(s.label) === labelKey);
+
+    let id: string;
+    if (existingIdx >= 0) {
+      id = saved[existingIdx].id;
+      saved[existingIdx] = { ...incoming, id };
+    } else if (saved.length < MAX_SAVED_LOCATIONS) {
+      id = newId();
+      saved = [{ ...incoming, id }, ...saved];
+    } else {
+      return { ok: false, reason: "limit" };
+    }
+
+    await applyLocal(set, saved, id);
+    return { ok: true };
+  },
+
+  selectSavedLocation: async (id) => {
+    const entry = get().saved.find((s) => s.id === id);
+    if (!entry) return;
+
+    if (isLoggedIn() && useAddressStore.getState().addresses.some((a) => a.id === id)) {
+      useAddressStore.getState().select(id);
+      applyFromAddressStore(set);
+      return;
+    }
+
+    await persist(id, get().saved);
+    set({ selectedId: id, selected: entry, status: "detected", statusReason: null });
+  },
+
+  removeSavedLocation: async (id) => {
+    if (isLoggedIn() && useAddressStore.getState().addresses.some((a) => a.id === id)) {
+      try {
+        await useAddressStore.getState().removeAddress(id);
+        applyFromAddressStore(set);
+        return;
+      } catch {
+        // Fall through to local remove.
+      }
+    }
+
+    const saved = sanitizeSaved(get().saved.filter((s) => s.id !== id));
+    let selectedId = get().selectedId === id ? saved[0]?.id ?? null : get().selectedId;
+    const selected = pickSelected(saved, selectedId);
+    if (selected && "id" in selected) selectedId = (selected as SavedLocation).id;
+    await applyLocal(set, saved, selectedId);
+  },
+}));
