@@ -16,7 +16,7 @@ export default function CompleteProfileScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const registerFirebaseUser = useAuthStore((s) => s.registerFirebaseUser);
+  const registerMsg91User = useAuthStore((s) => s.registerMsg91User);
 
   const handleSubmit = async () => {
     setError("");
@@ -27,7 +27,7 @@ export default function CompleteProfileScreen() {
     }
     setBusy(true);
     try {
-      await registerFirebaseUser(trimmed);
+      await registerMsg91User(trimmed);
       router.replace(returnTo as Href);
     } catch (e) {
       setError(

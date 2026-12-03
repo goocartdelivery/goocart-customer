@@ -85,8 +85,25 @@ export default function LoginScreen() {
 
     setBusy(true);
     try {
-      // LOGIN purpose auto-falls back to SIGNUP for new numbers in the store.
       const res = await requestOtp(targetPhone, "LOGIN");
+      if (res.invisibleVerified) {
+        // Invisible OTP already verified the number — exchange for a session.
+        const verifyOtp = useAuthStore.getState().verifyOtp;
+        try {
+          await verifyOtp(targetPhone, "LOGIN", "");
+          router.replace((returnTo || "/(tabs)/home") as any);
+          return;
+        } catch (e: any) {
+          if (e?.message === "NEW_USER") {
+            router.replace({
+              pathname: "/complete-profile",
+              params: { returnTo, name: "" },
+            } as any);
+            return;
+          }
+          throw e;
+        }
+      }
       if (res.delivered || res.message) {
         router.push({
           pathname: "/otp-verify",

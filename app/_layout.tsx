@@ -36,6 +36,7 @@ export default function RootLayout() {
     // cached location immediately and updates "Delivering to" in the
     // background when they've moved. No permission prompt, never errors.
     void useLocationStore.getState().refreshCurrentLocation();
+    void import("@/services/msg91Auth").then((m) => m.initMsg91Widget()).catch(() => {});
     return initNotificationDeepLinking();
   }, []);
 

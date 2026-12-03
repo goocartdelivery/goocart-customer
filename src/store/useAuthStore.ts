@@ -1,4 +1,3 @@
-import { Platform } from "react-native";
 import { create } from "zustand";
 import { apiPost, apiPostWithToken, markAuthReady, setAuthToken, ApiError } from "@/services/apiClient";
 import { useAddressStore } from "@/store/useAddressStore";
@@ -11,8 +10,24 @@ import { setActiveUserId } from "@/services/userKey";
 import { registerForPushNotifications, unregisterPushToken } from "@/services/PushService";
 import { disconnectSocket } from "@/services/socket";
 import { clearLegacyUser, clearToken, migrateLegacyToken, readLegacyUser, readToken, writeLegacyUser, writeToken } from "@/services/SessionStorage";
-import { sendFirebaseOtp, confirmFirebaseOtp, getFirebaseIdToken, firebaseSignOut, firebaseErrorMessage } from "@/services/firebaseAuth";
+import { firebaseSignOut } from "@/services/firebaseAuth";
+import {
+  clearPendingMsg91Otp,
+  confirmMsg91Otp,
+  getPendingMsg91AccessToken,
+  getPendingMsg91Phone,
+  normalizeMsg91Phone,
+  retryMsg91Otp,
+  sendMsg91Otp,
+  setPendingMsg91AccessToken,
+} from "@/services/msg91Auth";
 import { CustomerUser } from "@/types";
+
+type OtpRequestResult = {
+  delivered: boolean;
+  message: string;
+  invisibleVerified?: boolean;
+};
 
 type AuthState = {
   user: CustomerUser | null;
@@ -21,9 +36,10 @@ type AuthState = {
   hydrate: () => Promise<void>;
   signUp: (input: { email: string; phone: string; username: string; password: string; name: string }) => Promise<void>;
   signIn: (identifier: string, password: string) => Promise<void>;
-  requestOtp: (identifier: string, purpose: "LOGIN" | "SIGNUP") => Promise<{ delivered: boolean; message: string }>;
+  requestOtp: (identifier: string, purpose: "LOGIN" | "SIGNUP") => Promise<OtpRequestResult>;
   verifyOtp: (identifier: string, purpose: "LOGIN" | "SIGNUP", code: string, name?: string) => Promise<void>;
   registerFirebaseUser: (name: string) => Promise<void>;
+  registerMsg91User: (name: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -68,164 +84,88 @@ export const useAuthStore = create<AuthState>((set) => ({
     await persist(data, set);
   },
 
-  requestOtp: async (identifier, purpose) => {
-    if (Platform.OS === "web") {
-      let normPhone = identifier.trim().replace(/[\s\-()]/g, "");
-      if (/^[6-9]\d{9}$/.test(normPhone)) normPhone = "+91" + normPhone;
-      else if (/^0[6-9]\d{9}$/.test(normPhone)) normPhone = "+91" + normPhone.slice(1);
-      else if (/^91[6-9]\d{9}$/.test(normPhone)) normPhone = "+" + normPhone;
-      else if (!normPhone.startsWith("+")) normPhone = "+" + normPhone;
-
-      const p = purpose === "SIGNUP" ? "SIGNUP" : "LOGIN";
-      try {
-        await apiPost<{ identifier: string; delivered: boolean }>("/api/v1/auth/otp/request", {
-          identifier: normPhone,
-          purpose: p,
-        });
-      } catch {
-        if (p === "LOGIN") {
-          try {
-            await apiPost<{ identifier: string; delivered: boolean }>("/api/v1/auth/otp/request", {
-              identifier: normPhone,
-              purpose: "SIGNUP",
-            });
-          } catch {
-            // Non-fatal, test code 123456 can still be used
-          }
+  requestOtp: async (identifier) => {
+    try {
+      const phone = normalizeMsg91Phone(identifier);
+      // Same number + existing reqId → MSG91 retry channel; otherwise fresh send.
+      if (getPendingMsg91Phone() === phone) {
+        try {
+          await retryMsg91Otp();
+          return { delivered: true, message: "Verification code resent via SMS" };
+        } catch {
+          // Fall through to a fresh send.
         }
       }
-      return { delivered: true, message: "Verification code sent (use test OTP 123456 or check console)" };
-    }
-
-    try {
-      await sendFirebaseOtp(identifier);
-      return { delivered: true, message: "Verification code sent via SMS" };
+      const result = await sendMsg91Otp(identifier);
+      return {
+        delivered: result.delivered,
+        message: result.message,
+        invisibleVerified: Boolean(result.invisibleVerified),
+      };
     } catch (e: any) {
-      throw new Error(firebaseErrorMessage(e));
+      if (e instanceof ApiError) throw new Error(e.message);
+      throw e;
     }
   },
 
-  verifyOtp: async (identifier, purpose, code, name) => {
-    if (Platform.OS === "web") {
-      let normPhone = identifier.trim().replace(/[\s\-()]/g, "");
-      if (/^[6-9]\d{9}$/.test(normPhone)) normPhone = "+91" + normPhone;
-      else if (/^0[6-9]\d{9}$/.test(normPhone)) normPhone = "+91" + normPhone.slice(1);
-      else if (/^91[6-9]\d{9}$/.test(normPhone)) normPhone = "+" + normPhone;
-      else if (!normPhone.startsWith("+")) normPhone = "+" + normPhone;
-
-      const p = purpose === "SIGNUP" ? "SIGNUP" : "LOGIN";
-
-      // 1. Try server OTP verification
-      try {
-        const data = await apiPost<TokenResponse>("/api/v1/auth/otp/verify", {
-          identifier: normPhone,
-          purpose: p,
-          code: code.trim(),
-          name: name || "Customer",
-        });
-        await persist(data, set);
-        return;
-      } catch (backendErr: any) {
-        if (p === "LOGIN") {
-          try {
-            const data = await apiPost<TokenResponse>("/api/v1/auth/otp/verify", {
-              identifier: normPhone,
-              purpose: "SIGNUP",
-              code: code.trim(),
-              name: name || "Customer",
-            });
-            await persist(data, set);
-            return;
-          } catch {
-            // Continue
-          }
-        }
-
-        // 2. Dev test OTP fallback (123456)
-        if (code.trim() === "123456") {
-          try {
-            const data = await apiPost<TokenResponse>("/api/v1/auth/token", {
-              mode: "login",
-              identifier: normPhone,
-              password: "TestPassword123!",
-            });
-            await persist(data, set);
-            return;
-          } catch {
-            try {
-              const data = await apiPost<TokenResponse>("/api/v1/auth/token", {
-                mode: "signup",
-                email: `user${normPhone.replace(/\+/g, "")}@goocart.local`,
-                phone: normPhone,
-                username: `user_${normPhone.replace(/\D/g, "").slice(-8)}`,
-                name: name || "Customer",
-                password: "TestPassword123!",
-              });
-              await persist(data, set);
-              return;
-            } catch {
-              // Sign in with generic customer demo token if needed
-            }
-          }
-        }
-
-        throw backendErr;
-      }
-    }
-
-    // 1. Verify OTP with Firebase (Android / iOS native)
-    let firebaseUser;
+  verifyOtp: async (_identifier, _purpose, code, name) => {
+    let accessToken: string;
+    let phone: string;
     try {
-      firebaseUser = await confirmFirebaseOtp(code);
+      // Invisible OTP may already have an access-token; confirmMsg91Otp handles that.
+      const confirmed = await confirmMsg91Otp(code);
+      accessToken = confirmed.accessToken;
+      phone = confirmed.phone;
     } catch (e: any) {
-      throw new Error(firebaseErrorMessage(e));
+      throw e instanceof Error ? e : new Error("That code is incorrect or has expired.");
     }
 
-    // 2. Get Firebase ID token
-    let idToken: string;
+    let data: TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string };
     try {
-      idToken = await getFirebaseIdToken();
-    } catch (e: any) {
-      throw new Error("Could not retrieve authentication credentials. Please try again.");
-    }
-
-    // 3. Exchange Firebase token for Goocart session
-    let data: TokenResponse & { newUser?: boolean; phone?: string; firebaseUid?: string };
-    try {
-      data = await apiPostWithToken<TokenResponse & { newUser?: boolean; phone?: string; firebaseUid?: string }>(
-        "/api/v1/auth/firebase",
-        idToken,
+      data = await apiPostWithToken<TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string }>(
+        "/api/v1/auth/msg91",
+        accessToken,
+        {
+          app: "customer",
+          ...(name && name.trim().length >= 2 ? { name: name.trim() } : {}),
+        },
       );
     } catch (err: any) {
       if (err instanceof ApiError) {
-        if (err.status === 401) {
-          throw new Error(err.message || "Authentication token was rejected by the server.");
-        } else if (err.status === 404) {
-          throw new Error("Authentication endpoint was not found on the backend.");
-        } else if (err.status >= 500) {
-          throw new Error("Server authentication error. Please check server logs.");
-        }
+        throw new Error(err.message || "That code is incorrect or has expired.");
       }
       throw err;
     }
 
-    // 4. Handle new user — throw a special error the UI catches to
-    //    navigate to the profile-completion screen
     if (data.newUser) {
-      const err = new Error("NEW_USER") as any;
-      err.phone = data.phone;
-      err.firebaseUid = data.firebaseUid;
+      setPendingMsg91AccessToken(data.accessToken || accessToken);
+      const err = new Error("NEW_USER") as Error & { phone?: string };
+      err.phone = data.phone || phone;
       throw err;
     }
 
-    // 5. Existing user — persist session
+    clearPendingMsg91Otp();
     await persist(data as TokenResponse, set);
   },
 
+  registerMsg91User: async (name) => {
+    const accessToken = getPendingMsg91AccessToken();
+    if (!accessToken) {
+      throw new Error("Phone verification expired. Please request a new code.");
+    }
+    const data = await apiPostWithToken<TokenResponse>("/api/v1/auth/msg91/register", accessToken, { name });
+    clearPendingMsg91Otp();
+    await persist(data, set);
+  },
 
+  // Back-compat alias — phone signup now completes via MSG91.
   registerFirebaseUser: async (name) => {
-    const idToken = await getFirebaseIdToken();
-    const data = await apiPostWithToken<TokenResponse>("/api/v1/auth/firebase/register", idToken, { name });
+    const accessToken = getPendingMsg91AccessToken();
+    if (!accessToken) {
+      throw new Error("Phone verification expired. Please request a new code.");
+    }
+    const data = await apiPostWithToken<TokenResponse>("/api/v1/auth/msg91/register", accessToken, { name });
+    clearPendingMsg91Otp();
     await persist(data, set);
   },
 
@@ -235,6 +175,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch {
       // Non-fatal: local sign out proceeds even if network or server fails
     }
+    clearPendingMsg91Otp();
     await firebaseSignOut();
     await unregisterPushToken();
     disconnectSocket();

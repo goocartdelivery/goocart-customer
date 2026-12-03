@@ -113,7 +113,7 @@ export default function OtpVerifyScreen() {
       router.replace(returnTo as Href);
     } catch (e: any) {
       if (e?.message === "NEW_USER") {
-        // Firebase verified the phone but no Goocart account exists —
+        // MSG91 verified the phone but no Goocart account exists —
         // navigate to profile completion.
         router.replace({
           pathname: "/complete-profile",

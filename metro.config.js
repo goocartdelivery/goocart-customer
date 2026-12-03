@@ -14,6 +14,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform === "web" && moduleName === "react-native-maps") {
     return { type: "sourceFile", filePath: path.join(__dirname, "web-stubs", "react-native-maps.ts") };
   }
+  if (platform === "web" && moduleName === "@msg91comm/sendotp-react-native") {
+    return { type: "sourceFile", filePath: path.join(__dirname, "web-stubs", "msg91-sendotp.ts") };
+  }
   if (platform === "web" && (moduleName === "fontfaceobserver" || moduleName.startsWith("fontfaceobserver/"))) {
     return { type: "sourceFile", filePath: path.join(__dirname, "web-stubs", "fontfaceobserver.ts") };
   }
