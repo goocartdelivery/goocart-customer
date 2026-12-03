@@ -196,13 +196,55 @@ export type Coupon = {
 
 // --- Home banners -----------------------------------------------------
 
+export type BannerDealType = "NONE" | "PERCENT_OFF" | "FLAT_OFF" | "FREE_DELIVERY" | "BUY_X_GET_Y";
+
 export type Banner = {
   id: string;
+  service: ServiceType;
   imageUrl: string;
   title: string;
   subtitle: string;
-  linkType: "NONE" | "RESTAURANT" | "SERVICE";
+  linkType: "NONE" | "RESTAURANT" | "SERVICE" | "PRODUCTS";
   linkTargetId: string | null;
+  productCount?: number;
+  dealType?: BannerDealType;
+  dealValue?: number;
+  buyQty?: number;
+  getQty?: number;
+  dealLabel?: string;
+  maxCustomers?: number;
+  remainingCustomers?: number | null;
+  endsAt?: string | null;
+};
+
+export type BannerOfferProduct = {
+  id: string;
+  service: string;
+  kind?: "food" | "store";
+  vendorId: string;
+  vendorName: string;
+  restaurantId?: string | null;
+  restaurantName?: string | null;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  price: number;
+  mrp: number | null;
+  unit: string | null;
+  category: string;
+  prescriptionRequired: boolean;
+  stock: number;
+  rating: number;
+  eta: string;
+  veg?: boolean | null;
+};
+
+export type BannerOfferDetail = {
+  banner: Banner & {
+    claimsCount?: number;
+    soldOut?: boolean;
+  };
+  products: BannerOfferProduct[];
 };
 
 // --- Pricing ----------------------------------------------------------

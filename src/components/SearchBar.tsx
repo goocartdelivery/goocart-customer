@@ -17,7 +17,7 @@ export function SearchBar({ placeholder, value, onChangeText, onSubmitEditing, e
 
   const content = (
     <View style={[styles.wrap, focused && styles.wrapFocused]}>
-      <Icon name="search" size={19} color={focused ? colors.primary : colors.muted} />
+      <Icon name="search" size={18} color={focused ? colors.primary : "#9A9590"} />
       <TextInput
         pointerEvents={editable ? "auto" : "none"}
         editable={editable}
@@ -27,7 +27,7 @@ export function SearchBar({ placeholder, value, onChangeText, onSubmitEditing, e
         returnKeyType="search"
         blurOnSubmit
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor="#9A9590"
         style={styles.input}
         underlineColorAndroid="transparent"
         selectionColor={colors.primary}
@@ -52,26 +52,35 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    height: 52,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    height: 48,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: "#EDE8E4",
+    backgroundColor: colors.white,
     paddingHorizontal: spacing.lg,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#1A120B",
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 2 },
+      },
+      android: { elevation: 3 },
+      default: {},
+    }),
   },
   wrapFocused: {
     borderColor: colors.primary,
   },
   input: {
     flex: 1,
-    // Match the bar height so the focus/tap target fills the pill (Android
-    // TextInput otherwise shrinks to text metrics and looks inset).
     height: "100%",
     ...typography.body,
+    fontSize: 14,
+    fontWeight: "500",
     paddingHorizontal: 0,
     paddingVertical: 0,
     margin: 0,
-    // Kill the default EditText focus rectangle so only the outer pill highlights.
     backgroundColor: "transparent",
     ...(Platform.OS === "android" ? { textAlignVertical: "center" as const } : null),
     ...(Platform.OS === "web"

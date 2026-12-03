@@ -50,6 +50,8 @@ type StoreCartState = {
   items: StoreCartLineItem[];
   couponCode: string | null;
   tip: number;
+  /** Attribution for first-N banner offers — sent with store checkout. */
+  bannerId: string | null;
 
   addItem: (product: StoreProductRef) => void;
   updateQty: (lineId: string, delta: number) => void;
@@ -57,18 +59,23 @@ type StoreCartState = {
   applyCoupon: (code: string) => void;
   removeCoupon: () => void;
   setTip: (amount: number) => void;
+  setBannerId: (bannerId: string | null) => void;
   clear: () => void;
   hydrate: () => Promise<void>;
 };
 
 function persist(state: StoreCartState) {
-  void AsyncStorage.setItem(userStorageKey(STORAGE_BASE), JSON.stringify({ items: state.items, couponCode: state.couponCode, tip: state.tip }));
+  void AsyncStorage.setItem(
+    userStorageKey(STORAGE_BASE),
+    JSON.stringify({ items: state.items, couponCode: state.couponCode, tip: state.tip, bannerId: state.bannerId }),
+  );
 }
 
 export const useStoreCartStore = create<StoreCartState>((set, get) => ({
   items: [],
   couponCode: null,
   tip: 0,
+  bannerId: null,
 
   addItem: (product) => {
     const service = normalizeStoreService(product.service);
@@ -129,8 +136,12 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     set({ tip: Math.max(0, amount) });
     persist(get());
   },
+  setBannerId: (bannerId) => {
+    set({ bannerId });
+    persist(get());
+  },
   clear: () => {
-    set({ items: [], couponCode: null, tip: 0 });
+    set({ items: [], couponCode: null, tip: 0, bannerId: null });
     void AsyncStorage.removeItem(userStorageKey(STORAGE_BASE));
   },
 
@@ -138,8 +149,8 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     try {
       const raw = await AsyncStorage.getItem(userStorageKey(STORAGE_BASE));
       if (!raw) return;
-      const saved = JSON.parse(raw) as { items?: StoreCartLineItem[]; couponCode?: string | null; tip?: number };
-      set({ items: saved.items ?? [], couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0 });
+      const saved = JSON.parse(raw) as { items?: StoreCartLineItem[]; couponCode?: string | null; tip?: number; bannerId?: string | null };
+      set({ items: saved.items ?? [], couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0, bannerId: saved.bannerId ?? null });
     } catch {
       // A corrupt store cart is discarded rather than blocking app start.
     }

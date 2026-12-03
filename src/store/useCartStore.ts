@@ -29,6 +29,8 @@ type CartState = {
   couponCode: string | null;
   instructions: DeliveryInstruction[];
   tip: number;
+  /** Attribution for first-N FOOD banner offers. */
+  bannerId: string | null;
 
   addItem: (restaurantId: string, restaurantName: string, item: CartLineItem) => AddItemResult;
   replaceCartWithItem: (restaurantId: string, restaurantName: string, item: CartLineItem) => void;
@@ -38,11 +40,12 @@ type CartState = {
   removeCoupon: () => void;
   toggleInstruction: (instruction: DeliveryInstruction) => void;
   setTip: (amount: number) => void;
+  setBannerId: (bannerId: string | null) => void;
   clear: () => void;
   hydrate: () => Promise<void>;
 };
 
-type PersistedCart = Pick<CartState, "restaurantId" | "restaurantName" | "items" | "couponCode" | "instructions" | "tip">;
+type PersistedCart = Pick<CartState, "restaurantId" | "restaurantName" | "items" | "couponCode" | "instructions" | "tip" | "bannerId">;
 
 function persist(state: CartState) {
   const snapshot: PersistedCart = {
@@ -52,6 +55,7 @@ function persist(state: CartState) {
     couponCode: state.couponCode,
     instructions: state.instructions,
     tip: state.tip,
+    bannerId: state.bannerId,
   };
   void AsyncStorage.setItem(userStorageKey(STORAGE_BASE), JSON.stringify(snapshot));
 }
@@ -63,6 +67,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   couponCode: null,
   instructions: [],
   tip: 0,
+  bannerId: null,
 
   addItem: (restaurantId, restaurantName, item) => {
     const state = get();
@@ -83,7 +88,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   },
 
   replaceCartWithItem: (restaurantId, restaurantName, item) => {
-    set({ restaurantId, restaurantName, items: [item], couponCode: null, instructions: [], tip: 0 });
+    set({ restaurantId, restaurantName, items: [item], couponCode: null, instructions: [], tip: 0, bannerId: get().bannerId });
     persist(get());
   },
 
@@ -126,8 +131,13 @@ export const useCartStore = create<CartState>((set, get) => ({
     persist(get());
   },
 
+  setBannerId: (bannerId) => {
+    set({ bannerId });
+    persist(get());
+  },
+
   clear: () => {
-    set({ restaurantId: null, restaurantName: null, items: [], couponCode: null, instructions: [], tip: 0 });
+    set({ restaurantId: null, restaurantName: null, items: [], couponCode: null, instructions: [], tip: 0, bannerId: null });
     void AsyncStorage.removeItem(userStorageKey(STORAGE_BASE));
   },
 
@@ -145,6 +155,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         couponCode: saved.couponCode ?? null,
         instructions: saved.instructions ?? [],
         tip: saved.tip ?? 0,
+        bannerId: saved.bannerId ?? null,
       });
     } catch {
       // A corrupt cart is discarded rather than blocking app start.

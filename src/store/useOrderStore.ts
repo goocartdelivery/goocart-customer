@@ -11,6 +11,7 @@ export type CreateOrderInput = {
   tip: number;
   paymentMethod: PaymentMethod;
   idempotencyKey?: string;
+  bannerId?: string | null;
 };
 
 type OrderState = {
@@ -53,6 +54,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       instructions: input.instructions,
       deliveryAddress: input.deliveryAddress,
       idempotencyKey: input.idempotencyKey,
+      ...(input.bannerId ? { bannerId: input.bannerId } : {}),
       // Only identifiers and quantities are sent; the server re-prices everything.
       items: input.items.map((i) => ({
         foodItemId: i.foodItemId,

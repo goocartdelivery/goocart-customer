@@ -10,10 +10,19 @@ type Props = {
   right?: React.ReactNode;
 };
 
+function defaultGoBack() {
+  if (router.canGoBack()) {
+    router.back();
+    return;
+  }
+  // Web / cold deep-link: no history — land on home instead of a console warning.
+  router.replace("/(tabs)/home");
+}
+
 export function ScreenHeader({ title, subtitle, onBack, right }: Props) {
   return (
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack ?? (() => router.back())} style={styles.backBtn}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack ?? defaultGoBack} style={styles.backBtn}>
         <Icon name="back" size={20} color={colors.text} />
       </Pressable>
       <View style={{ flex: 1 }}>

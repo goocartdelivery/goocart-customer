@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
@@ -23,6 +23,7 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const { cardWidth } = useCardWidth();
 
@@ -72,8 +73,8 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
         </View>
       </View>
 
-      <View style={styles.searchBox}>
-        <Icon name="search" size={16} color={colors.muted} />
+      <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+        <Icon name="search" size={16} color={searchFocused ? colors.primary : colors.muted} />
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -81,6 +82,12 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
           placeholderTextColor={colors.muted}
           style={styles.searchInput}
           autoCorrect={false}
+          returnKeyType="search"
+          underlineColorAndroid="transparent"
+          selectionColor={colors.primary}
+          cursorColor={colors.primary}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           accessibilityLabel={`Search within ${category.label}`}
         />
       </View>
@@ -199,13 +206,33 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginHorizontal: spacing.lg,
     paddingHorizontal: spacing.md,
-    height: 44,
-    borderRadius: radius.md,
-    borderWidth: 1,
+    height: 48,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.white,
   },
-  searchInput: { flex: 1, ...typography.body, fontSize: 13, color: colors.text },
+  searchBoxFocused: {
+    borderColor: colors.primary,
+  },
+  searchInput: {
+    flex: 1,
+    alignSelf: "stretch",
+    height: "100%",
+    ...typography.body,
+    fontSize: 14,
+    fontWeight: "500",
+    color: colors.text,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    margin: 0,
+    backgroundColor: "transparent",
+    ...(Platform.OS === "android" ? { textAlignVertical: "center" as const } : null),
+    // Kill the browser's inner blue outline — the outer bar carries the focus ring.
+    ...(Platform.OS === "web"
+      ? ({ outlineStyle: "none", outlineWidth: 0, outlineColor: "transparent" } as Record<string, string | number>)
+      : null),
+  },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg },
   card: {
     flexGrow: 1,

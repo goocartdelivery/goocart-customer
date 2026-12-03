@@ -15,6 +15,8 @@ import { useCartStore } from "@/store/useCartStore";
 import { useStoreCartStore } from "@/store/useStoreCartStore";
 import { initNotificationDeepLinking } from "@/services/PushService";
 import { ProductDetailSheet } from "@/components/home/ProductDetailSheet";
+import { LocationRequiredSheet } from "@/components/LocationRequiredSheet";
+import { AppStickyCartBar } from "@/components/AppStickyCartBar";
 
 export default function RootLayout() {
   // Hydrated once at the root so persisted state survives a cold start on any
@@ -46,7 +48,10 @@ export default function RootLayout() {
             screens by hand risks silent mismatches for nested routes (e.g.
             "food" vs the real route name "food/index"). */}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+        {/* Zomato-style floating cart — above tab bar / screen bottom on every route. */}
+        <AppStickyCartBar />
         <ProductDetailSheet />
+        <LocationRequiredSheet />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

@@ -74,11 +74,16 @@ type AddressState = {
   updateAddress: (id: string, patch: Partial<Omit<Address, "id">> & { isDefault?: boolean }) => Promise<void>;
   removeAddress: (id: string) => Promise<void>;
   selected: () => Address | null;
-  reset: () => void;
+  /** Clear in-memory addresses and wipe the AsyncStorage cache (call on logout). */
+  reset: () => Promise<void>;
 };
 
 function cache(addresses: Address[], selectedId: string | null) {
   void AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ addresses, selectedId }));
+}
+
+async function clearAddressDisk(): Promise<void> {
+  await AsyncStorage.removeItem(CACHE_KEY);
 }
 
 export const useAddressStore = create<AddressState>((set, get) => ({
@@ -171,9 +176,9 @@ export const useAddressStore = create<AddressState>((set, get) => ({
 
   selected: () => get().addresses.find((a) => a.id === get().selectedId) ?? get().addresses[0] ?? null,
 
-  reset: () => {
-    set({ addresses: [], selectedId: null });
-    void AsyncStorage.removeItem(CACHE_KEY);
+  reset: async () => {
+    set({ addresses: [], selectedId: null, loading: false, error: null });
+    await clearAddressDisk();
   },
 }));
 

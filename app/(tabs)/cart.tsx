@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView, StyleSheet, UIManager, View } from "react-native";
+import { KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView, StyleSheet, UIManager, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 import { colors, spacing } from "@/theme";
@@ -25,13 +25,22 @@ import { useSelectedAddress } from "@/store/useAddressStore";
 import { validateCoupon } from "@/services/CouponService";
 import { couponEligibility } from "@/services/PricingService";
 import { restaurantService } from "@/services/RestaurantService";
+import { confirmAction } from "@/utils/confirm";
 import { CartLineItem, Restaurant } from "@/types";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const animate = () => LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+/** LayoutAnimation can throw / no-op on web — never let it block cart updates. */
+const animate = () => {
+  if (Platform.OS === "web") return;
+  try {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  } catch {
+    // ignore
+  }
+};
 
 export default function CartScreen() {
   const items = useCartStore((s) => s.items);
@@ -156,22 +165,24 @@ export default function CartScreen() {
   };
 
   const handleClear = () => {
-    Alert.alert("Clear cart?", "This will remove all items from your cart.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Clear", style: "destructive", onPress: clear },
-    ]);
+    confirmAction("Clear cart?", "This will remove all items from your cart.", () => {
+      animate();
+      clear();
+    }, "Clear");
   };
 
   const handleRemove = (item: CartLineItem) => {
-    Alert.alert(`Remove ${item.name}?`, "This item will be removed from your cart.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: () => removeLine(item.lineId) },
-    ]);
+    confirmAction(`Remove ${item.name}?`, "This item will be removed from your cart.", () => {
+      animate();
+      removeLine(item.lineId);
+    }, "Remove");
   };
 
   const handleQty = (item: CartLineItem, delta: number) => {
-    if (item.quantity === 1 && delta < 0) {
-      handleRemove(item);
+    if (item.quantity <= 1 && delta < 0) {
+      // Removing last unit — drop the line without a confirm so − always responds.
+      animate();
+      removeLine(item.lineId);
       return;
     }
     animate();
@@ -230,19 +241,33 @@ export default function CartScreen() {
     animate();
     storeAdd(storeProductRef({ id: item.productId, service: item.service, name: item.name, imageUrl: item.imageUrl, price: item.unitPrice, prescriptionRequired: item.prescriptionRequired }));
   };
-  const handleStoreDec = (lineId: string) => storeUpdateQty(lineId, -1);
+  const handleStoreDec = (lineId: string) => {
+    const item = storeItems.find((i) => i.lineId === lineId);
+    if (!item) return;
+    animate();
+    if (item.quantity <= 1) {
+      storeRemove(lineId);
+      return;
+    }
+    storeUpdateQty(lineId, -1);
+  };
   const handleStoreRemove = (lineId: string) => {
     const item = storeItems.find((i) => i.lineId === lineId);
-    Alert.alert(`Remove ${item?.name ?? "item"}?`, "This item will be removed from your Store Cart.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: () => storeRemove(lineId) },
-    ]);
+    confirmAction(`Remove ${item?.name ?? "item"}?`, "This item will be removed from your Store Cart.", () => {
+      animate();
+      storeRemove(lineId);
+    }, "Remove");
   };
   const handleStoreClear = () => {
-    Alert.alert("Clear Store Cart?", "This will remove all Grocery, Vegetables, Mart and Medicine items from your Store Cart.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Clear", style: "destructive", onPress: storeClear },
-    ]);
+    confirmAction(
+      "Clear Store Cart?",
+      "This will remove all Grocery, Vegetables, Mart and Medicine items from your Store Cart.",
+      () => {
+        animate();
+        storeClear();
+      },
+      "Clear",
+    );
   };
   const goToStoreCheckout = () => {
     if (!user) {

@@ -47,7 +47,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ user, token, hasHydrated: true });
       void useAddressStore.getState().refresh();
       void hydrateUserData();
-      void syncLocationsFromServer();
+      // Cold start while signed in: never adopt leftover guest localStorage pins.
+      void clearGuestLocationThenSync();
       void registerForPushNotifications();
     } catch {
       set({ user: null, token: null, hasHydrated: true });
@@ -249,7 +250,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     useOrderStore.getState().clear();
     setActiveUserId(null);
     set({ user: null, token: null });
-    useAddressStore.getState().reset();
+    // Wipe server-backed address cache + location pins from disk so the next
+    // guest/session never inherits the previous account's places.
+    await useAddressStore.getState().reset();
+    const { useLocationStore } = await import("@/store/useLocationStore");
+    await useLocationStore.getState().clearGuestLocation();
   },
 }));
 
@@ -268,15 +273,24 @@ async function persist(data: TokenResponse, set: (partial: Partial<AuthState>) =
   await writeToken(data.token);
   await writeLegacyUser(user);
   set({ user, token: data.token });
-  // A brand-new signup has no addresses yet, but re-fetching is still
-  // correct (and cheap) — it clears any stale guest-session cache.
+  // Drop guest location from disk/memory, then load this account's server pins.
   void useAddressStore.getState().refresh();
   void hydrateUserData();
-  void syncLocationsFromServer();
+  void clearGuestLocationThenSync();
   void registerForPushNotifications();
 }
 
 /** Dynamic import avoids a cycle: location store reads auth token. */
+async function clearGuestLocationThenSync(): Promise<void> {
+  try {
+    const { useLocationStore } = await import("@/store/useLocationStore");
+    await useLocationStore.getState().clearGuestLocation();
+    await useLocationStore.getState().syncWithServer();
+  } catch {
+    // Location sync is best-effort; home can still prompt for a place.
+  }
+}
+
 async function syncLocationsFromServer(): Promise<void> {
   try {
     const { useLocationStore } = await import("@/store/useLocationStore");

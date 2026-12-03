@@ -43,7 +43,7 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
   const theme = serviceConfig(active).theme;
 
   const [tabX, setTabX] = useState<Record<string, number>>({});
-  const [tabW, setTabW] = useState<number>(76);
+  const [tabW, setTabW] = useState<number>(72);
   const [localX] = useState(() => new Animated.Value(0));
   const translateX = externalX ?? localX;
   const [localScrollX] = useState(() => new Animated.Value(0));
@@ -146,7 +146,7 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
         pointerEvents="none"
         style={[
           styles.pill,
-          { width: tabW, height: 76, backgroundColor: theme.primary, transform: [{ translateX }] },
+          { width: tabW, height: 80, backgroundColor: theme.primary, transform: [{ translateX }] },
         ]}
       />
 
@@ -186,50 +186,55 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
 
 const styles = StyleSheet.create({
   tabsScroll: {
-    height: 96,
+    height: 92,
   },
   wrap: {
-    gap: spacing.sm,
+    gap: 10,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: 6,
     alignItems: "center",
     position: "relative",
   },
   pill: {
     position: "absolute",
     left: 0,
-    top: spacing.sm,
-    width: 76,
-    height: 76,
-    borderRadius: radius.lg,
+    top: 6,
+    width: 72,
+    height: 80,
+    borderRadius: 18,
     overflow: "hidden",
     zIndex: 0,
   },
   tab: {
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
-    width: 76,
-    height: 76,
-    borderRadius: radius.lg,
+    gap: 4,
+    width: 72,
+    height: 80,
+    borderRadius: 18,
     zIndex: 1,
   },
   tabActive: {
     backgroundColor: "transparent",
   },
   tabInactive: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#EDE8E4",
+    shadowColor: "#1A120B",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
   },
   emoji: { fontSize: 22 },
-  iconImage: { width: 40, height: 40, borderRadius: 20 },
-  label: { ...typography.captionStrong, fontSize: 11, textAlign: "center" },
+  iconImage: { width: 38, height: 38, borderRadius: 19 },
+  label: { ...typography.captionStrong, fontSize: 11, textAlign: "center", fontWeight: "700" },
 });

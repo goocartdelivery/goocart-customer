@@ -22,7 +22,9 @@ export function GroceryStickyCartBar({ bottomOffset = 0 }: Props) {
   // the user switches tabs — so without route awareness it would keep floating
   // above the Cart screen after "View Cart". Hide it only while the Cart tab
   // is focused; everywhere else it behaves exactly as before.
-  const visible = count > 0 && pathname !== "/cart";
+  // Expo Router pathnames are often "/(tabs)/cart" — match both forms.
+  const onCartTab = pathname === "/cart" || pathname?.endsWith("/cart") === true;
+  const visible = count > 0 && !onCartTab;
 
   useEffect(() => {
     const target = visible ? 1 : 0;

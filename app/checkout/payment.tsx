@@ -86,6 +86,7 @@ export default function PaymentScreen() {
     setStage("creating");
     setError("");
     try {
+      const bannerId = useCartStore.getState().bannerId;
       const order = await createOrder({
         restaurantId: restaurant.id,
         items,
@@ -95,6 +96,7 @@ export default function PaymentScreen() {
         tip: bill.tip,
         paymentMethod: selectedMethod,
         idempotencyKey,
+        bannerId,
       });
       clearCart();
       router.replace({ pathname: "/orders/[id]/confirmation", params: { id: order.id } });

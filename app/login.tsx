@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
   Image as RNImage,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -16,6 +17,7 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const logoFull = require("../assets/images/logo-full.png");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -26,16 +28,18 @@ const PHONE_RE = /^\+?[0-9]{7,15}$/;
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,30}$/;
 
 const BRAND_ORANGE = "#F4512A";
-const BRAND_ORANGE_LIGHT = "#FFF1EC";
+const BRAND_ORANGE_SOFT = "#FFF4F0";
 const DARK_TEXT = "#1A1A2E";
-const MUTED_TEXT = "#8B8B98";
+const MUTED_TEXT = "#6B6B78";
+const BORDER = "#EBEAED";
 
 type Mode = "otp" | "login" | "signup";
-type OtpPurpose = "LOGIN" | "SIGNUP";
 
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ returnTo?: string }>();
   const returnTo = params.returnTo && typeof params.returnTo === "string" ? params.returnTo : "/(tabs)/home";
+  const { width } = useWindowDimensions();
+  const isCompact = width < 380;
 
   const [mode, setMode] = useState<Mode>("otp");
 
@@ -48,11 +52,8 @@ export default function LoginScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [otpPhone, setOtpPhone] = useState("");
-  const [otpName, setOtpName] = useState("");
-  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>("LOGIN");
 
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
 
   const signIn = useAuthStore((s) => s.signIn);
@@ -62,48 +63,48 @@ export default function LoginScreen() {
   const goToApp = () => router.replace(returnTo as Href);
   const continueAsGuest = () => router.replace("/(tabs)/home");
 
+  const clearPasswords = () => {
+    setPassword("");
+    setConfirmPassword("");
+  };
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setError("");
+    // Never carry a typed password across OTP / sign-in / sign-up.
+    clearPasswords();
+  };
+
   const handleRequestOtp = async () => {
     setError("");
-    setInfo("");
     const targetPhone = otpPhone.trim();
     if (!targetPhone) return setError("Enter your mobile number.");
     if (!PHONE_RE.test(targetPhone.replace(/[\s-]/g, ""))) {
       return setError("Enter a valid 10-digit mobile number.");
     }
-    if (otpPurpose === "SIGNUP" && otpName.trim().length < 2) {
-      return setError("Enter your full name.");
-    }
 
     setBusy(true);
     try {
-      const res = await requestOtp(targetPhone, otpPurpose);
-      const canProceed = res.delivered || res.message;
-      if (canProceed) {
+      // LOGIN purpose auto-falls back to SIGNUP for new numbers in the store.
+      const res = await requestOtp(targetPhone, "LOGIN");
+      if (res.delivered || res.message) {
         router.push({
           pathname: "/otp-verify",
           params: {
             phone: targetPhone,
-            purpose: otpPurpose,
+            purpose: "LOGIN",
             returnTo,
-            name: otpPurpose === "SIGNUP" ? otpName.trim() : "",
           },
         });
       } else {
         setError("Could not send verification code. Please try again.");
       }
     } catch (e: any) {
-      if (__DEV__) {
-        console.warn("[login] OTP request failed:", e);
-      }
-      if (e instanceof ApiError) {
-        setError(e.message);
-      } else if (e instanceof Error && e.message) {
-        setError(e.message);
-      } else if (typeof e?.message === "string") {
-        setError(e.message);
-      } else {
-        setError("Could not send verification code. Please check your connection and try again.");
-      }
+      if (__DEV__) console.warn("[login] OTP request failed:", e);
+      if (e instanceof ApiError) setError(e.message);
+      else if (e instanceof Error && e.message) setError(e.message);
+      else if (typeof e?.message === "string") setError(e.message);
+      else setError("Could not send verification code. Please check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -111,7 +112,6 @@ export default function LoginScreen() {
 
   const submitPasswordAuth = async () => {
     setError("");
-    setInfo("");
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     if (mode === "signup") {
       if (name.trim().length < 2) return setError("Enter your full name.");
@@ -136,6 +136,7 @@ export default function LoginScreen() {
           name: name.trim(),
         });
       else await signIn(identifier.trim(), password);
+      clearPasswords();
       goToApp();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
@@ -152,222 +153,99 @@ export default function LoginScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
       >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-        alwaysBounceVertical={false}
-        overScrollMode="never"
-      >
-          <View style={styles.skipRow}>
-            <Pressable onPress={goToApp} hitSlop={8} style={styles.skipButton}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          alwaysBounceVertical={false}
+          overScrollMode="never"
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <RNImage source={logoFull} style={styles.logoImage} resizeMode="contain" />
+            <Pressable onPress={continueAsGuest} hitSlop={10} style={styles.skipButton}>
               <Text style={styles.skipText}>Skip</Text>
             </Pressable>
           </View>
 
-          <View style={styles.logoRow}>
-            <RNImage
-              source={logoFull}
-              style={styles.logoImage}
-              resizeMode="contain"
-            />
-          </View>
-
-          <View style={styles.heroSection}>
-            <View style={styles.heroTextContainer}>
-              <Text style={styles.heroHeading}>
-                One App for
-                {"\n"}
-                All Your Needs
-              </Text>
-              <Text style={styles.heroSubtitle}>
-                Food, Grocery, Mart, Taxi and more.
-                {"\n"}
-                Faster. Closer. Easier.
-              </Text>
+          {/* Hero — stacked so copy never clips */}
+          <View style={styles.hero}>
+            <View style={styles.heroArt}>
+              <View style={styles.heroBlob} />
+              <RNImage source={heroImage} style={styles.heroImage} resizeMode="contain" />
             </View>
-            <View style={styles.heroIllustrationContainer}>
-              <View style={styles.heroCircleBg} />
-              <RNImage
-                source={heroImage}
-                style={styles.heroImage}
-                resizeMode="contain"
-              />
-            </View>
+            <Text style={[styles.heroHeading, isCompact && styles.heroHeadingCompact]} numberOfLines={2}>
+              One app for all your needs
+            </Text>
+            <Text style={styles.heroSubtitle} numberOfLines={2}>
+              Food, grocery, mart, taxi and more — faster & closer.
+            </Text>
           </View>
 
-          <View style={styles.authTabsContainer}>
-            <Pressable
-              style={[styles.authTab, mode === "otp" && styles.authTabActive]}
-              onPress={() => {
-                setMode("otp");
-                setError("");
-                setInfo("");
-              }}
-            >
-              <Ionicons
-                name="phone-portrait-outline"
-                size={16}
-                color={mode === "otp" ? BRAND_ORANGE : MUTED_TEXT}
-              />
-              <Text
-                style={[
-                  styles.authTabText,
-                  mode === "otp" ? styles.authTabTextActive : styles.authTabTextInactive,
-                ]}
-              >
-                Phone OTP
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.authTab, mode !== "otp" && styles.authTabActivePassive]}
-              onPress={() => {
-                setMode("login");
-                setError("");
-                setInfo("");
-              }}
-            >
-              <Ionicons
-                name="lock-closed-outline"
-                size={16}
-                color={mode !== "otp" ? BRAND_ORANGE : MUTED_TEXT}
-              />
-              <Text
-                style={[
-                  styles.authTabText,
-                  mode !== "otp" ? styles.authTabTextActive : styles.authTabTextInactive,
-                ]}
-              >
-                Password
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.loginCard}>
-            <Text style={styles.loginCardHeading}>
-              {mode === "otp"
-                ? otpPurpose === "SIGNUP"
-                  ? "Create your account"
-                  : "Enter your mobile number"
-                : mode === "signup"
-                ? "Create your account"
-                : "Sign in to your account"}
-            </Text>
-            <Text style={styles.loginCardSubtext}>
-              {mode === "otp"
-                ? "We'll send a verification code to your phone"
-                : mode === "signup"
-                ? "Fill your details to get started"
-                : "Enter your credentials to continue"}
-            </Text>
-
+          {/* Auth form */}
+          <View style={styles.formBlock}>
             {mode === "otp" ? (
-              <View style={styles.formGap}>
-                <View style={styles.purposeToggleSmall}>
-                  <Pressable
-                    style={[
-                      styles.purposeButtonSmall,
-                      otpPurpose === "LOGIN" && styles.purposeButtonSmallActive,
-                    ]}
-                    onPress={() => {
-                      setOtpPurpose("LOGIN");
-                      setError("");
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.purposeTextSmall,
-                        otpPurpose === "LOGIN" && styles.purposeTextSmallActive,
-                      ]}
-                    >
-                      Sign In
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    style={[
-                      styles.purposeButtonSmall,
-                      otpPurpose === "SIGNUP" && styles.purposeButtonSmallActive,
-                    ]}
-                    onPress={() => {
-                      setOtpPurpose("SIGNUP");
-                      setError("");
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.purposeTextSmall,
-                        otpPurpose === "SIGNUP" && styles.purposeTextSmallActive,
-                      ]}
-                    >
-                      New Account
-                    </Text>
-                  </Pressable>
+              <>
+                <Text style={styles.formTitle}>Enter your mobile number</Text>
+                <Text style={styles.formHint}>We’ll send a 6-digit verification code</Text>
+
+                <View style={styles.phoneField}>
+                  <View style={styles.countryChip}>
+                    <Text style={styles.flagEmoji}>🇮🇳</Text>
+                    <Text style={styles.countryCode}>+91</Text>
+                  </View>
+                  <View style={styles.phoneDivider} />
+                  <TextInput
+                    style={styles.phoneInput}
+                    placeholder="10-digit mobile number"
+                    placeholderTextColor={MUTED_TEXT}
+                    value={otpPhone}
+                    onChangeText={(t) => setOtpPhone(t.replace(/[^\d]/g, "").slice(0, 10))}
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    textContentType="telephoneNumber"
+                    autoComplete="tel"
+                  />
                 </View>
 
-                <View style={styles.phoneInputOuter}>
-                  <View style={styles.phoneInputInner}>
-                    <View style={styles.countryCodeRow}>
-                      <Text style={styles.flagEmoji}>🇮🇳</Text>
-                      <Text style={styles.countryCode}>+91</Text>
-                      <Ionicons name="chevron-down" size={14} color={MUTED_TEXT} />
-                    </View>
-                    <View style={styles.phoneDivider} />
-                    <TextInput
-                      style={styles.phoneTextInput}
-                      placeholder="Enter mobile number"
-                      placeholderTextColor={MUTED_TEXT}
-                      value={otpPhone}
-                      onChangeText={setOtpPhone}
-                      keyboardType="phone-pad"
-                      maxLength={10}
-                    />
-                  </View>
-                </View>
-
-                {otpPurpose === "SIGNUP" ? (
-                  <View style={styles.altFieldOuter}>
-                    <TextInput
-                      style={styles.altFieldInput}
-                      placeholder="Enter your full name"
-                      placeholderTextColor={MUTED_TEXT}
-                      value={otpName}
-                      onChangeText={setOtpName}
-                      autoCapitalize="words"
-                    />
-                  </View>
-                ) : null}
-
-                {info ? <Text style={styles.infoText}>{info}</Text> : null}
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
                 <Pressable
                   style={({ pressed }) => [
-                    styles.sendButton,
-                    pressed && styles.sendButtonPressed,
-                    busy && styles.sendButtonDisabled,
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    busy && styles.primaryButtonDisabled,
                   ]}
                   onPress={() => void handleRequestOtp()}
                   disabled={busy}
                 >
-                  <Text style={styles.sendButtonText}>
-                    {busy ? "Sending code…" : "Send Verification Code"}
+                  <Text style={styles.primaryButtonText}>
+                    {busy ? "Sending code…" : "Continue"}
                   </Text>
-                  <Ionicons
-                    name="arrow-forward"
-                    size={18}
-                    color="#FFFFFF"
-                    style={styles.sendButtonArrow}
-                  />
+                  {!busy ? <Ionicons name="arrow-forward" size={18} color="#FFFFFF" /> : null}
                 </Pressable>
-              </View>
+
+                <Pressable style={styles.altLink} onPress={() => switchMode("login")}>
+                  <Text style={styles.altLinkText}>Sign in with password instead</Text>
+                </Pressable>
+              </>
             ) : (
-              <View style={styles.formGap}>
-                {mode === "login" ? (
-                  <View style={styles.altFieldOuter}>
+              <>
+                <Text style={styles.formTitle}>
+                  {mode === "signup" ? "Create your account" : "Welcome back"}
+                </Text>
+                <Text style={styles.formHint}>
+                  {mode === "signup"
+                    ? "Fill in your details to get started"
+                    : "Sign in with your email, phone or username"}
+                </Text>
+
+                <View style={styles.fields}>
+                  {mode === "login" ? (
                     <TextInput
-                      style={styles.altFieldInput}
+                      style={styles.field}
                       placeholder="Email / phone / username"
                       placeholderTextColor={MUTED_TEXT}
                       value={identifier}
@@ -375,42 +253,34 @@ export default function LoginScreen() {
                       autoCapitalize="none"
                       keyboardType="email-address"
                     />
-                  </View>
-                ) : (
-                  <>
-                    <View style={styles.altFieldOuter}>
+                  ) : (
+                    <>
                       <TextInput
-                        style={styles.altFieldInput}
+                        style={styles.field}
                         placeholder="Full name"
                         placeholderTextColor={MUTED_TEXT}
                         value={name}
                         onChangeText={setName}
                         autoCapitalize="words"
                       />
-                    </View>
-                    <View style={styles.altFieldOuter}>
                       <TextInput
-                        style={styles.altFieldInput}
+                        style={styles.field}
                         placeholder="Username"
                         placeholderTextColor={MUTED_TEXT}
                         value={username}
                         onChangeText={setUsername}
                         autoCapitalize="none"
                       />
-                    </View>
-                    <View style={styles.altFieldOuter}>
                       <TextInput
-                        style={styles.altFieldInput}
+                        style={styles.field}
                         placeholder="Mobile number"
                         placeholderTextColor={MUTED_TEXT}
                         value={phone}
                         onChangeText={setPhone}
                         keyboardType="phone-pad"
                       />
-                    </View>
-                    <View style={styles.altFieldOuter}>
                       <TextInput
-                        style={styles.altFieldInput}
+                        style={styles.field}
                         placeholder="Email address"
                         placeholderTextColor={MUTED_TEXT}
                         value={email}
@@ -418,154 +288,112 @@ export default function LoginScreen() {
                         keyboardType="email-address"
                         autoCapitalize="none"
                       />
-                    </View>
-                  </>
-                )}
-                <PasswordField
-                  label="Password"
-                  value={password}
-                  onChangeText={setPassword}
-                />
-                {mode === "signup" ? (
+                    </>
+                  )}
+
                   <PasswordField
-                    label="Confirm password"
-                    value={confirmPassword}
-                    onChangeText={setConfirmPassword}
+                    key={`${mode}-password`}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Password"
+                    newPassword={mode === "signup"}
                   />
-                ) : null}
+                  {mode === "signup" ? (
+                    <PasswordField
+                      key={`${mode}-confirm`}
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      placeholder="Confirm password"
+                      newPassword
+                    />
+                  ) : null}
+                </View>
 
                 {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
                 <Pressable
                   style={({ pressed }) => [
-                    styles.sendButton,
-                    pressed && styles.sendButtonPressed,
-                    busy && styles.sendButtonDisabled,
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    busy && styles.primaryButtonDisabled,
                   ]}
                   onPress={() => void submitPasswordAuth()}
                   disabled={busy}
                 >
-                  <Text style={styles.sendButtonText}>
+                  <Text style={styles.primaryButtonText}>
                     {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
                   </Text>
-                  <Ionicons
-                    name="arrow-forward"
-                    size={18}
-                    color="#FFFFFF"
-                    style={styles.sendButtonArrow}
-                  />
                 </Pressable>
 
                 <Pressable
-                  style={styles.modeSwitch}
-                  onPress={() => {
-                    setMode(mode === "signup" ? "login" : "signup");
-                    setError("");
-                    setInfo("");
-                  }}
+                  style={styles.altLink}
+                  onPress={() => switchMode(mode === "signup" ? "login" : "signup")}
                 >
-                  <Text style={styles.modeSwitchText}>
+                  <Text style={styles.altLinkText}>
                     {mode === "signup"
                       ? "Already have an account? Sign in"
                       : "New to Goocart? Create an account"}
                   </Text>
                 </Pressable>
-              </View>
+
+                <Pressable style={styles.altLink} onPress={() => switchMode("otp")}>
+                  <Text style={styles.altLinkMuted}>← Back to phone login</Text>
+                </Pressable>
+              </>
             )}
           </View>
 
-          <View style={styles.orDividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.orText}>OR</Text>
-            <View style={styles.dividerLine} />
-          </View>
+          <View style={styles.spacer} />
 
-          <Pressable
-            style={({ pressed }) => [
-              styles.guestButton,
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={continueAsGuest}
-          >
-            <View style={styles.guestIconBg}>
-              <Ionicons name="person-outline" size={18} color={DARK_TEXT} />
-            </View>
-            <View style={styles.guestTextStack}>
-              <Text style={styles.guestTitle}>Continue as Guest</Text>
-              <Text style={styles.guestSubtitle}>Browse & explore all services</Text>
-            </View>
-          </Pressable>
-
-          <View style={styles.benefitsFooterSpacer} />
-
-          <View style={styles.benefitsRow}>
-            <View style={styles.benefitItem}>
-              <View style={styles.benefitIconCircle}>
-                <Ionicons name="shield-checkmark-outline" size={16} color={BRAND_ORANGE} />
-              </View>
-              <Text style={styles.benefitTitle}>Safe & Secure</Text>
-              <Text style={styles.benefitSubtitle}>Your data is protected</Text>
-            </View>
-
-            <View style={styles.benefitItem}>
-              <View style={styles.benefitIconCircle}>
-                <Ionicons name="flash-outline" size={16} color={BRAND_ORANGE} />
-              </View>
-              <Text style={styles.benefitTitle}>Quick Access</Text>
-              <Text style={styles.benefitSubtitle}>Get started in seconds</Text>
-            </View>
-
-            <View style={styles.benefitItem}>
-              <View style={styles.benefitIconCircle}>
-                <Ionicons name="heart-outline" size={16} color={BRAND_ORANGE} />
-              </View>
-              <Text style={styles.benefitTitle}>A Better Experience</Text>
-              <Text style={styles.benefitSubtitle}>Personalized for you</Text>
-            </View>
-          </View>
-
-          <View style={styles.footerWrap}>
-            <Text style={styles.footerText}>
+          {/* Guest + legal */}
+          <View style={styles.footer}>
+            <Pressable
+              style={({ pressed }) => [styles.guestLink, pressed && { opacity: 0.7 }]}
+              onPress={continueAsGuest}
+            >
+              <Text style={styles.guestLinkText}>Continue as guest</Text>
+            </Pressable>
+            <Text style={styles.legalText}>
               By continuing, you agree to our{" "}
-              <Text style={styles.footerLink}>Terms of Service</Text> and{" "}
-              <Text style={styles.footerLink}>Privacy Policy</Text>.
+              <Text style={styles.legalLink}>Terms of Service</Text> and{" "}
+              <Text style={styles.legalLink}>Privacy Policy</Text>.
             </Text>
           </View>
-      </ScrollView>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 function PasswordField({
-  label,
   value,
   onChangeText,
+  placeholder,
+  newPassword = false,
 }: {
-  label: string;
   value: string;
   onChangeText: (t: string) => void;
+  placeholder: string;
+  newPassword?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
   return (
-    <View style={styles.altFieldOuter}>
+    <View style={styles.passwordWrap}>
       <TextInput
-        style={[styles.altFieldInput, { paddingRight: 40 }]}
-        placeholder={label}
+        style={[styles.field, styles.passwordInput]}
+        placeholder={placeholder}
         placeholderTextColor={MUTED_TEXT}
         value={value}
         onChangeText={onChangeText}
         secureTextEntry={!visible}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete={newPassword ? "new-password" : "password"}
+        textContentType={newPassword ? "newPassword" : "password"}
+        passwordRules={newPassword ? "minlength: 8;" : undefined}
       />
-      <Pressable
-        style={styles.visibilityToggle}
-        hitSlop={8}
-        onPress={() => setVisible((v) => !v)}
-      >
-        <Ionicons
-          name={visible ? "eye-off-outline" : "eye-outline"}
-          size={16}
-          color={MUTED_TEXT}
-        />
+      <Pressable style={styles.eyeBtn} hitSlop={8} onPress={() => setVisible((v) => !v)}>
+        <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={18} color={MUTED_TEXT} />
       </Pressable>
     </View>
   );
@@ -576,421 +404,232 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 24,
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    paddingBottom: 28,
   },
 
-  skipRow: {
+  header: {
     flexDirection: "row",
-    justifyContent: "flex-end",
     alignItems: "center",
-    height: 22,
-  },
-  skipButton: {
-    paddingHorizontal: 2,
-    paddingVertical: 2,
-  },
-  skipText: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: "#787882",
-  },
-
-  logoRow: {
-    alignItems: "flex-start",
-    height: 24,
-    marginTop: 2,
+    justifyContent: "space-between",
+    minHeight: 36,
   },
   logoImage: {
-    height: 24,
-    width: 24 * (960 / 161),
+    height: 28,
+    width: 28 * (960 / 161),
+  },
+  skipButton: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  skipText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: MUTED_TEXT,
   },
 
-  heroSection: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    height: 88,
-    marginTop: 10,
+  hero: {
+    alignItems: "center",
+    marginTop: 20,
+    marginBottom: 8,
   },
-  heroTextContainer: {
-    flex: 1,
-    paddingRight: 4,
-    paddingTop: 20,
+  heroArt: {
+    width: 200,
+    height: 140,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  heroBlob: {
+    position: "absolute",
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: BRAND_ORANGE_SOFT,
+  },
+  heroImage: {
+    width: 200,
+    height: 150,
   },
   heroHeading: {
     fontSize: 26,
-    fontWeight: "900",
-    color: DARK_TEXT,
-    lineHeight: 30,
-    letterSpacing: -0.6,
-    includeFontPadding: false,
-  },
-  heroSubtitle: {
-    marginTop: 16,
-    fontSize: 12,
-    fontWeight: "400",
-    color: MUTED_TEXT,
-    lineHeight: 16,
-  },
-  heroIllustrationContainer: {
-    width: 110,
-    height: 88,
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroCircleBg: {
-    position: "absolute",
-    top: 0,
-    right: -4,
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: "#FFE8DD",
-    opacity: 0.55,
-  },
-  heroImage: {
-    width: 280,
-    height: 200,
-    position: "absolute",
-    top: -18,
-    right: -40,
-  },
-
-  authTabsContainer: {
-    flexDirection: "row",
-    backgroundColor: "#F7F7F8",
-    borderRadius: 14,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: "#EFEFF1",
-    marginTop: 100,
-  },
-  authTab: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 12,
-    gap: 6,
-  },
-  authTabActive: {
-    backgroundColor: BRAND_ORANGE_LIGHT,
-    shadowColor: BRAND_ORANGE,
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-  },
-  authTabActivePassive: {
-    backgroundColor: "#FFFFFF",
-    shadowColor: "#000",
-    shadowOpacity: 0.03,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  authTabText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  authTabTextActive: {
-    color: BRAND_ORANGE,
-  },
-  authTabTextInactive: {
-    color: MUTED_TEXT,
-  },
-
-  loginCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: "#F0EFF2",
-    shadowColor: "#000",
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
-    marginTop: 16,
-  },
-  loginCardHeading: {
-    fontSize: 16,
     fontWeight: "800",
     color: DARK_TEXT,
-    letterSpacing: -0.1,
+    textAlign: "center",
+    letterSpacing: -0.5,
+    lineHeight: 32,
+    paddingHorizontal: 8,
   },
-  loginCardSubtext: {
-    marginTop: 4,
-    fontSize: 12,
+  heroHeadingCompact: {
+    fontSize: 23,
+    lineHeight: 28,
+  },
+  heroSubtitle: {
+    marginTop: 8,
+    fontSize: 14,
     fontWeight: "400",
     color: MUTED_TEXT,
-    lineHeight: 17,
-  },
-  formGap: {
-    marginTop: 14,
-    gap: 12,
+    textAlign: "center",
+    lineHeight: 20,
+    paddingHorizontal: 12,
   },
 
-  purposeToggleSmall: {
-    flexDirection: "row",
-    borderRadius: 10,
-    backgroundColor: "#F7F7F8",
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "#EFEFF1",
+  formBlock: {
+    marginTop: 28,
   },
-  purposeButtonSmall: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 9,
-  },
-  purposeButtonSmallActive: {
-    backgroundColor: BRAND_ORANGE,
-  },
-  purposeTextSmall: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: DARK_TEXT,
-  },
-  purposeTextSmallActive: {
-    color: "#FFFFFF",
-  },
-
-  phoneInputOuter: {
-    width: "100%",
-  },
-  phoneInputInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 48,
-    borderWidth: 1,
-    borderColor: "#E8E7EB",
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 10,
-  },
-  countryCodeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingRight: 8,
-    gap: 4,
-  },
-  flagEmoji: {
+  formTitle: {
     fontSize: 18,
+    fontWeight: "800",
+    color: DARK_TEXT,
+    letterSpacing: -0.2,
   },
-  countryCode: {
+  formHint: {
+    marginTop: 6,
+    marginBottom: 18,
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: "400",
+    color: MUTED_TEXT,
+    lineHeight: 18,
+  },
+
+  phoneField: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 54,
+    borderWidth: 1.5,
+    borderColor: BORDER,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+  },
+  countryChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingRight: 4,
+  },
+  flagEmoji: { fontSize: 18 },
+  countryCode: {
+    fontSize: 15,
+    fontWeight: "700",
     color: DARK_TEXT,
   },
   phoneDivider: {
     width: 1,
-    height: 18,
-    backgroundColor: "#E8E7EB",
-    marginHorizontal: 10,
+    height: 22,
+    backgroundColor: BORDER,
+    marginHorizontal: 12,
   },
-  phoneTextInput: {
+  phoneInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "500",
     color: DARK_TEXT,
-    height: 48,
+    height: 54,
     padding: 0,
   },
 
-  altFieldOuter: {
-    position: "relative",
-    width: "100%",
+  fields: {
+    gap: 12,
+    marginBottom: 4,
   },
-  altFieldInput: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: "#E8E7EB",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    fontSize: 13,
+  field: {
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: BORDER,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    fontSize: 15,
     fontWeight: "500",
     color: DARK_TEXT,
     backgroundColor: "#FFFFFF",
   },
-  visibilityToggle: {
+  passwordWrap: {
+    position: "relative",
+  },
+  passwordInput: {
+    paddingRight: 44,
+  },
+  eyeBtn: {
     position: "absolute",
     right: 0,
     top: 0,
-    height: 48,
-    width: 40,
+    height: 52,
+    width: 44,
     alignItems: "center",
     justifyContent: "center",
   },
 
-  infoText: {
-    fontSize: 11,
-    fontWeight: "500",
-    color: BRAND_ORANGE,
-    textAlign: "center",
-  },
   errorText: {
-    fontSize: 11,
+    marginTop: 12,
+    fontSize: 13,
     fontWeight: "500",
     color: "#DC2626",
     textAlign: "center",
   },
 
-  sendButton: {
+  primaryButton: {
+    marginTop: 16,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    height: 50,
-    borderRadius: 12,
+    height: 54,
+    borderRadius: 14,
     backgroundColor: BRAND_ORANGE,
     gap: 8,
-    shadowColor: BRAND_ORANGE,
-    shadowOpacity: 0.22,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
   },
-  sendButtonPressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.995 }],
-  },
-  sendButtonDisabled: {
-    opacity: 0.6,
-  },
-  sendButtonText: {
-    fontSize: 14,
-    fontWeight: "800",
+  primaryButtonPressed: { opacity: 0.9 },
+  primaryButtonDisabled: { opacity: 0.55 },
+  primaryButtonText: {
+    fontSize: 16,
+    fontWeight: "700",
     color: "#FFFFFF",
-    letterSpacing: 0.1,
-  },
-  sendButtonArrow: {
-    marginLeft: 2,
   },
 
-  modeSwitch: {
+  altLink: {
     alignItems: "center",
-    paddingVertical: 2,
+    paddingTop: 16,
+    paddingBottom: 2,
   },
-  modeSwitchText: {
-    fontSize: 11,
+  altLinkText: {
+    fontSize: 14,
     fontWeight: "600",
     color: BRAND_ORANGE,
   },
-
-  orDividerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    marginTop: 18,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: "#E5E4E8",
-  },
-  orText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#8B8B98",
+  altLinkMuted: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: MUTED_TEXT,
   },
 
-  guestButton: {
-    flexDirection: "row",
+  spacer: { flexGrow: 1, minHeight: 24 },
+
+  footer: {
     alignItems: "center",
-    backgroundColor: "#F7F7F8",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "#EFEFF1",
-    marginTop: 12,
+    gap: 14,
+    paddingTop: 8,
   },
-  guestIconBg: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: "#EFEFF1",
+  guestLink: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  guestTextStack: {
-    flex: 1,
-  },
-  guestTitle: {
+  guestLinkText: {
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "600",
     color: DARK_TEXT,
+    textDecorationLine: "underline",
+    textDecorationColor: BORDER,
   },
-  guestSubtitle: {
-    marginTop: 1,
+  legalText: {
     fontSize: 11,
     fontWeight: "400",
     color: MUTED_TEXT,
-  },
-
-  benefitsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    paddingHorizontal: 2,
-    gap: 4,
-    marginTop: 16,
-  },
-  benefitItem: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "flex-start",
-  },
-  benefitIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: BRAND_ORANGE_LIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
-  benefitTitle: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: DARK_TEXT,
     textAlign: "center",
+    lineHeight: 16,
+    paddingHorizontal: 8,
   },
-  benefitSubtitle: {
-    marginTop: 2,
-    fontSize: 10,
-    fontWeight: "400",
-    color: MUTED_TEXT,
-    textAlign: "center",
-    lineHeight: 13,
-  },
-
-  benefitsFooterSpacer: {
-    flexGrow: 1,
-    minHeight: 8,
-  },
-
-  footerWrap: {
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 26,
-  },
-  footerText: {
-    fontSize: 10,
-    fontWeight: "400",
-    color: MUTED_TEXT,
-    textAlign: "center",
-    lineHeight: 14,
-  },
-  footerLink: {
+  legalLink: {
     color: BRAND_ORANGE,
     fontWeight: "600",
   },

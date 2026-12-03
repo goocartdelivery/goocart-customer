@@ -53,7 +53,8 @@ export function ServiceSubcategoryStrip({ selectedCategory, onSelectCategory }: 
 
 const styles = StyleSheet.create({
   strip: {
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.sm,
+    backgroundColor: "transparent",
+    paddingVertical: spacing.xs,
+    marginBottom: 2,
   },
 });

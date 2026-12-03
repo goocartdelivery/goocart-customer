@@ -1,16 +1,29 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { colors, radius, spacing } from "@/theme";
-import { Icon } from "@/components/Icon";
 
 export function QuantityStepper({ value, onIncrement, onDecrement, small }: { value: number; onIncrement: () => void; onDecrement: () => void; small?: boolean }) {
   return (
     <View style={[styles.wrap, small && styles.wrapSmall]}>
-      <Pressable onPress={onDecrement} hitSlop={8} style={styles.btn}>
-        <Icon name="minus" size={16} color={colors.primary} />
+      <Pressable
+        onPress={onDecrement}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel="Decrease quantity"
+        style={({ pressed }) => [styles.btn, pressed && styles.pressed]}
+      >
+        <Text style={styles.btnText}>−</Text>
       </Pressable>
-      <Text style={styles.value}>{value}</Text>
-      <Pressable onPress={onIncrement} hitSlop={8} style={styles.btn}>
-        <Icon name="plus" size={16} color={colors.primary} />
+      <Text style={styles.value} accessibilityLabel={`Quantity ${value}`}>
+        {value}
+      </Text>
+      <Pressable
+        onPress={onIncrement}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel="Increase quantity"
+        style={({ pressed }) => [styles.btn, pressed && styles.pressed]}
+      >
+        <Text style={styles.btnText}>+</Text>
       </Pressable>
     </View>
   );
@@ -29,7 +42,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   wrapSmall: { width: 84, height: 32 },
-  btn: { paddingHorizontal: 4, paddingVertical: 4 },
-  btnText: { color: colors.primary, fontSize: 18, fontWeight: "800" },
-  value: { color: colors.primary, fontWeight: "800", fontSize: 14 },
+  btn: {
+    minWidth: 28,
+    minHeight: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pressed: { opacity: 0.55 },
+  btnText: { color: colors.primary, fontSize: 20, fontWeight: "800", lineHeight: 22 },
+  value: { color: colors.primary, fontWeight: "800", fontSize: 14, minWidth: 18, textAlign: "center" },
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { WavyHero } from "@/components/home/WavyHero";
+import { HomeBannerCarousel } from "@/components/home/HomeBannerCarousel";
 import { ServiceSearch } from "@/components/home/ServiceSearch";
 import { ServiceTabs } from "@/components/home/ServiceTabs";
 import { ServiceSubcategoryStrip } from "@/components/home/ServiceSubcategoryStrip";
@@ -17,13 +17,15 @@ import { SubCategoryProductSection } from "@/components/home/SubCategoryProductS
 import { FoodDishSection } from "@/components/home/FoodDishSection";
 import { RecentTripsSection } from "@/components/home/RecentTripsSection";
 import { RestaurantCard } from "@/components/RestaurantCard";
-import { HomeBannerSkeleton, HomeFeedSkeleton, RestaurantCardSkeleton } from "@/components/SkeletonBlock";
+import { HomeFeedSkeleton, RestaurantCardSkeleton } from "@/components/SkeletonBlock";
 import { Icon } from "@/components/Icon";
+import { OutOfServiceAreaState } from "@/components/OutOfServiceAreaState";
 import { SectionHeader } from "@/components/SectionHeader";
 import { RecommendedSection } from "@/components/RecommendedSection";
 import { restaurantService } from "@/services/RestaurantService";
 import { serviceToRecCategory } from "@/services/RecommendationService";
 import { HomeCategory, serviceConfig } from "@/constants/serviceHome";
+import { isOutsideServiceArea } from "@/constants/serviceArea";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -106,6 +108,9 @@ export default function HomeScreen() {
 
   const location = useLocationStore((s) => s.selected);
   const { title: locationTitle, subtitle: locationSubtitle } = locationDisplay(location);
+  const outOfServiceArea = Boolean(
+    location && isOutsideServiceArea({ latitude: location.latitude, longitude: location.longitude }),
+  );
   const user = useAuthStore((s) => s.user);
   const isFavorite = useFavoritesStore((s) => s.isFavorite);
   const toggleFav = useFavoritesStore((s) => s.toggle);
@@ -139,16 +144,6 @@ export default function HomeScreen() {
     }
     setRefreshing(false);
   }, [active]);
-
-  const onHeroCta = () => {
-    if (active === "FOOD") {
-      router.push("/food");
-    } else {
-      router.push({ pathname: "/service/[type]", params: { type: active } });
-    }
-  };
-
-
 
   // Header color transition. The prev/target colors follow the store's single
   // `active` value (kept here in state — the React-sanctioned "adjust state
@@ -247,42 +242,46 @@ export default function HomeScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.primary} />}
       >
-        {/* Food / Grocery / … tabs, then search directly under them */}
+        {/* Food / Grocery / … tabs, then search directly under them.
+            When a subcategory (Biryani/Pizza/…) is selected, hide the global
+            search + promo carousel — the category view already has its own
+            "Search within …" bar. */}
         <ServiceTabs />
-        {config.kind === "food" || config.kind === "products" ? (
-          <View style={styles.searchWrap}>
-            <ServiceSearch />
-          </View>
-        ) : null}
-        <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} />
+        {outOfServiceArea ? (
+          <OutOfServiceAreaState />
+        ) : (
+          <>
+            {(config.kind === "food" || config.kind === "products") && !selectedCategory ? (
+              <View style={styles.searchWrap}>
+                <ServiceSearch />
+              </View>
+            ) : null}
+            <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} />
 
-        {/* FadeSlide wraps banner + feed so it transitions on tab switch */}
-        <FadeSlide trigger={active}>
-          {config.kind === "food" ? (
-            <>
-              {showFoodSkeleton ? <HomeBannerSkeleton /> : <WavyHero config={config} onCta={onHeroCta} />}
-              {showFoodSkeleton ? <HomeFeedSkeleton /> : null}
-              <FoodContent
-                key={active}
-                refreshTick={refreshTick}
-                isFavorite={isFavorite}
-                toggleFav={toggleFav}
-                selectedCategory={selectedCategory}
-                suppressBody={showFoodSkeleton}
-                onLoadingChange={setFoodFeedLoading}
-              />
-            </>
-          ) : (
-            <>
-              <WavyHero config={config} onCta={onHeroCta} />
-              {config.kind === "products" ? (
+            {/* FadeSlide wraps banner + feed so it transitions on tab switch */}
+            <FadeSlide trigger={active}>
+              {!selectedCategory ? <HomeBannerCarousel /> : null}
+              {config.kind === "food" ? (
+                <>
+                  {showFoodSkeleton ? <HomeFeedSkeleton /> : null}
+                  <FoodContent
+                    key={active}
+                    refreshTick={refreshTick}
+                    isFavorite={isFavorite}
+                    toggleFav={toggleFav}
+                    selectedCategory={selectedCategory}
+                    suppressBody={showFoodSkeleton}
+                    onLoadingChange={setFoodFeedLoading}
+                  />
+                </>
+              ) : config.kind === "products" ? (
                 <ProductContent key={active} config={config} refreshTick={refreshTick} selectedCategory={selectedCategory} />
               ) : (
                 <JobContent key={active} service={active} />
               )}
-            </>
-          )}
-        </FadeSlide>
+            </FadeSlide>
+          </>
+        )}
       </Animated.ScrollView>
     </SafeAreaView>
   );
@@ -571,7 +570,7 @@ function FadeSlide({ trigger, children }: { trigger: string; children: React.Rea
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  scroll: { paddingTop: spacing.md, paddingBottom: spacing.xxl, gap: spacing.md },
+  scroll: { paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.sm },
 
   // -------- Header --------
   header: {
@@ -650,7 +649,7 @@ const styles = StyleSheet.create({
   profileText: { color: colors.white, fontSize: 15, fontWeight: "800" },
 
   // -------- Search under categories --------
-  searchWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.sm },
+  searchWrap: { paddingHorizontal: spacing.lg, paddingTop: 2, paddingBottom: spacing.xs },
   sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -664,30 +663,30 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignSelf: "center",
     gap: 6,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.white,
     paddingLeft: spacing.md,
     paddingRight: 3,
-    height: 30,
+    height: 32,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.successMuted,
     overflow: "hidden",
   },
-  vegLabel: { color: colors.success, fontSize: 13, fontWeight: "800", letterSpacing: 0.5 },
+  vegLabel: { color: colors.success, fontSize: 12, fontWeight: "800", letterSpacing: 0.5 },
   vegSwitch: { transform: [{ scaleX: 0.6 }, { scaleY: 0.6 }], marginHorizontal: -6 },
 
   mockHint: { marginHorizontal: spacing.lg, color: colors.muted, fontSize: 11, fontWeight: "500" },
   offlineText: { marginHorizontal: spacing.lg, color: colors.muted, fontSize: 13 },
 
   // -------- Sections --------
-  section: { gap: spacing.md },
-  popularSection: { gap: spacing.sm, paddingTop: spacing.lg },
-  hScroll: { gap: spacing.md, paddingHorizontal: spacing.lg },
+  section: { gap: spacing.sm, marginTop: spacing.sm },
+  popularSection: { gap: spacing.sm, paddingTop: spacing.md },
+  hScroll: { gap: 12, paddingHorizontal: spacing.lg },
   offlineCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: 16,
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     gap: 4,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
-import { Redirect, router } from "expo-router";
+import { Animated, StyleSheet, Text, View } from "react-native";
+import { Redirect } from "expo-router";
 import { Brand } from "@/components/Brand";
 import { LocationStatusBar } from "@/components/LocationStatusBar";
 import { colors, spacing, typography } from "@/theme";
@@ -15,9 +15,19 @@ export default function Splash() {
 
   const authHydrated = useAuthStore((s) => s.hasHydrated);
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
   const locationHydrated = useLocationStore((s) => s.hasHydrated);
   const hasCachedLocation = useLocationStore((s) => s.hasCachedLocation);
-  const locationStatus = useLocationStore((s) => s.status);
+  const selected = useLocationStore((s) => s.selected);
+
+  const isSignedIn = Boolean(user && token);
+  const hasLocation =
+    hasCachedLocation &&
+    selected != null &&
+    selected.latitude != null &&
+    selected.longitude != null &&
+    Number.isFinite(selected.latitude) &&
+    Number.isFinite(selected.longitude);
 
   useEffect(() => {
     // Hydration itself is kicked off once from the root layout so it covers
@@ -27,25 +37,44 @@ export default function Splash() {
     return () => clearTimeout(timer);
   }, [opacity]);
 
-  // First run: auto-detect the location right here on the logo splash,
-  // Swiggy-style — non-blocking, and respects a prior permission decline
-  // (never re-prompts on its own).
+  // Soft background detect only for signed-in users missing a place.
+  // Guests / pre-login never get location prompts here.
   useEffect(() => {
-    if (!authHydrated || !locationHydrated || hasCachedLocation) return;
+    if (!authHydrated || !locationHydrated || !isSignedIn || hasLocation) return;
     const state = useLocationStore.getState();
-    if (!state.selected && state.status === "idle") void state.detectCurrentLocation();
-  }, [authHydrated, locationHydrated, hasCachedLocation]);
+    if (state.status !== "idle" || state.selected) return;
+    void (async () => {
+      const ok = await state.detectCurrentLocation();
+      if (!ok) return;
+      const sel = useLocationStore.getState().selected;
+      if (
+        !sel ||
+        sel.latitude == null ||
+        sel.longitude == null ||
+        !Number.isFinite(sel.latitude) ||
+        !Number.isFinite(sel.longitude)
+      ) {
+        return;
+      }
+      await useLocationStore.getState().chooseLocation({
+        label: "Other",
+        address: sel.address,
+        city: sel.city,
+        region: sel.region,
+        latitude: sel.latitude,
+        longitude: sel.longitude,
+      });
+    })();
+  }, [authHydrated, locationHydrated, isSignedIn, hasLocation]);
 
   const ready = authHydrated && locationHydrated && minTimeElapsed;
 
   if (ready) {
-    if (user) return <Redirect href="/(tabs)/home" />;
-    // Returning guest with a cached location browses straight to home.
-    if (hasCachedLocation) return <Redirect href="/(tabs)/home" />;
-    // First-run guest: let the location detection settle on this screen,
-    // then move onto sign-in. If detection failed/unavailable, the pill shows
-    // why and the Continue button below still lets them in.
-    if (locationStatus === "detected") return <Redirect href="/login" />;
+    // Login first — location sheet only appears after a signed-in session.
+    if (!isSignedIn) {
+      return <Redirect href="/login" />;
+    }
+    return <Redirect href="/(tabs)/home" />;
   }
 
   return (
@@ -57,10 +86,6 @@ export default function Splash() {
         <View style={styles.statusWrap}>
           <LocationStatusBar />
         </View>
-
-        <Pressable style={styles.continue} onPress={() => router.replace("/login")} hitSlop={8}>
-          <Text style={styles.continueText}>Continue</Text>
-        </Pressable>
       </Animated.View>
     </View>
   );
@@ -71,6 +96,4 @@ const styles = StyleSheet.create({
   center: { alignItems: "center", gap: spacing.lg },
   tagline: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: spacing.sm },
   statusWrap: { width: "100%", maxWidth: 300 },
-  continue: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-  continueText: { fontSize: 12, fontWeight: "600", color: colors.muted, textTransform: "uppercase", letterSpacing: 0.6 },
 });

@@ -3,13 +3,12 @@ import { Alert, Animated, Platform, Pressable, Share, StyleSheet, View, type Nat
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { restaurantService } from "@/services/RestaurantService";
-import { cartLineId, useCartBill, useCartItemCount, useCartStore } from "@/store/useCartStore";
+import { cartLineId, useCartItemCount, useCartStore } from "@/store/useCartStore";
 import { useFavoritesStore } from "@/store/useFavoritesStore";
 import { colors, radius, spacing } from "@/theme";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/EmptyState";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
-import { StickyCartBar } from "@/components/StickyCartBar";
 import { CustomizeSheet } from "@/components/CustomizeSheet";
 import { RestaurantHeader } from "@/components/restaurant/RestaurantHeader";
 import { RestaurantInfo } from "@/components/restaurant/RestaurantInfo";
@@ -46,11 +45,9 @@ export default function RestaurantScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const sectionOffsets = useRef<Record<string, number>>({});
 
-  const cartRestaurantId = useCartStore((s) => s.restaurantId);
   const cartRestaurantName = useCartStore((s) => s.restaurantName);
   const cartItems = useCartStore((s) => s.items);
   const totalItems = useCartItemCount();
-  const bill = useCartBill();
   const addItem = useCartStore((s) => s.addItem);
   const replaceCartWithItem = useCartStore((s) => s.replaceCartWithItem);
   const updateQty = useCartStore((s) => s.updateQty);
@@ -359,10 +356,7 @@ export default function RestaurantScreen() {
         </Animated.View>
       ) : null}
 
-      {cartRestaurantId === restaurant.id ? (
-        <StickyCartBar itemCount={totalItems} total={bill.itemTotal} onPress={() => router.push("/(tabs)/cart")} />
-      ) : null}
-
+      {/* Cart strip is the global AppStickyCartBar (root layout) — Zomato-style above the tab / screen bottom. */}
       <CustomizeSheet item={customizeItem} visible={!!customizeItem} onClose={() => setCustomizeItem(null)} onConfirm={commitLine} />
     </SafeAreaView>
   );

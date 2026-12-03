@@ -24,6 +24,7 @@ export default function StoreCheckoutScreen() {
   const user = useAuthStore((s) => s.user);
   const items = useStoreCartStore((s) => s.items);
   const tip = useStoreCartStore((s) => s.tip);
+  const bannerId = useStoreCartStore((s) => s.bannerId);
   const clear = useStoreCartStore((s) => s.clear);
   const bill = useStoreCartBill();
   const selectedAddress = useSelectedAddress();
@@ -65,6 +66,7 @@ export default function StoreCheckoutScreen() {
         address,
         paymentMethod: method,
         prescriptionProvided,
+        ...(bannerId ? { bannerId } : {}),
       });
       clear();
       Alert.alert("Order Confirmed", `${order.reference} has been placed for ₹${order.total}.`, [

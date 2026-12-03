@@ -2,29 +2,40 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { fetchCoupons } from "@/services/CouponService";
 import { fetchBanners } from "@/services/BannerService";
-import { Banner, Coupon } from "@/types";
+import { Banner, Coupon, ServiceType } from "@/types";
 
 type CatalogState = {
   coupons: Coupon[];
   banners: Banner[];
+  bannersService: ServiceType | null;
   loaded: boolean;
   load: (force?: boolean) => Promise<void>;
+  /** Load active banners for one home-tab service (FOOD, GROCERY, …). */
+  loadBanners: (service: ServiceType) => Promise<void>;
 };
 
-// Coupons and banners are small and change rarely, so they're fetched once
-// and cached for the session. Restaurants and menus are fetched per-screen so
-// vendor edits (price, availability) are always current.
+// Coupons are fetched once per session. Banners are fetched per active
+// service when the home tab changes so each category gets its own carousel.
 export const useCatalogStore = create<CatalogState>((set, get) => ({
   coupons: [],
   banners: [],
+  bannersService: null,
   loaded: false,
   load: async (force = false) => {
     if (get().loaded && !force) return;
     try {
-      const [coupons, banners] = await Promise.all([fetchCoupons(), fetchBanners()]);
-      set({ coupons, banners, loaded: true });
+      const coupons = await fetchCoupons();
+      set({ coupons, loaded: true });
     } catch {
-      set({ coupons: [], banners: [], loaded: true });
+      set({ coupons: [], loaded: true });
+    }
+  },
+  loadBanners: async (service) => {
+    try {
+      const banners = await fetchBanners(service);
+      set({ banners, bannersService: service });
+    } catch {
+      set({ banners: [], bannersService: service });
     }
   },
 }));

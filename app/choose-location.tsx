@@ -9,7 +9,7 @@ import { MAX_SAVED_LOCATIONS, useLocationStore } from "@/store/useLocationStore"
 // OpenStreetMap + Leaflet pin picker. Confirmed picks are stored in the
 // multi-location list (max 4). Same label updates an existing entry.
 export default function ChooseLocationScreen() {
-  const { lat, lng } = useLocalSearchParams<{ lat?: string; lng?: string }>();
+  const { lat, lng, focus } = useLocalSearchParams<{ lat?: string; lng?: string; focus?: string }>();
   const chooseLocation = useLocationStore((s) => s.chooseLocation);
 
   const numericLat = Number(lat);
@@ -18,13 +18,18 @@ export default function ChooseLocationScreen() {
     Number.isFinite(numericLat) && Number.isFinite(numericLng) && lat && lng
       ? { latitude: numericLat, longitude: numericLng }
       : null;
+  const autoFocusSearch = focus === "search";
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScreenHeader title="Choose on map" subtitle={`Save up to ${MAX_SAVED_LOCATIONS} places · same name updates an existing one`} />
+      <ScreenHeader
+        title={autoFocusSearch ? "Search location" : "Choose on map"}
+        subtitle={`Save up to ${MAX_SAVED_LOCATIONS} places · same name updates an existing one`}
+      />
       <LeafletMapPicker
         initialLocation={initialLocation}
         confirmLabel="Save location"
+        autoFocusSearch={autoFocusSearch}
         onConfirm={(picked) => {
           void chooseLocation({
             label: picked.label || "Selected location",
@@ -47,7 +52,7 @@ export default function ChooseLocationScreen() {
               return;
             }
             if (router.canGoBack()) router.back();
-            else router.replace("/location");
+            else router.replace("/(tabs)/home");
           });
         }}
       />

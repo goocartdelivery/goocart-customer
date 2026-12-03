@@ -27,11 +27,10 @@ export const LeafletMapCanvas = forwardRef<LeafletMapCanvasHandle, Props>(functi
 
   useImperativeHandle(ref, () => ({
     setView: (latitude, longitude, zoom = 16) => {
+      // Single inject only — a second delayed setView was re-firing moveend
+      // and restarting reverse-geocode ("Detecting…" blink loop).
       const script = `window.setMapView && window.setMapView(${Number(latitude)}, ${Number(longitude)}, ${Number(zoom)}); true;`;
-      // Inject twice — Android WebView sometimes drops the first call while
-      // the map is still settling from a previous gesture.
       webRef.current?.injectJavaScript(script);
-      setTimeout(() => webRef.current?.injectJavaScript(script), 80);
     },
   }));
 

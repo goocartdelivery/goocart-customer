@@ -18,12 +18,9 @@ export const LeafletMapCanvas = forwardRef<LeafletMapCanvasHandle, Props>(functi
 
   useImperativeHandle(ref, () => ({
     setView: (latitude, longitude, zoom = 16) => {
-      const fly = () => {
-        const win = iframeRef.current?.contentWindow as (Window & { setMapView?: (a: number, b: number, c: number) => void }) | null;
-        win?.setMapView?.(latitude, longitude, zoom);
-      };
-      fly();
-      setTimeout(fly, 80);
+      // Single call — a delayed retry re-fired moveend and caused geocode blinks.
+      const win = iframeRef.current?.contentWindow as (Window & { setMapView?: (a: number, b: number, c: number) => void }) | null;
+      win?.setMapView?.(latitude, longitude, zoom);
     },
   }));
 

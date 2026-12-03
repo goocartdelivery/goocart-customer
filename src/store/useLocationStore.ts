@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { locationService, type LocationUnavailableReason } from "@/services/LocationService";
+import { readToken } from "@/services/SessionStorage";
 import type { Address } from "@/types";
 import { MAX_ADDRESSES, useAddressStore } from "@/store/useAddressStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -52,6 +53,8 @@ type LocationState = {
   chooseLocation: (location: SelectedLocation) => Promise<{ ok: true } | { ok: false; reason: "limit" }>;
   selectSavedLocation: (id: string) => Promise<void>;
   removeSavedLocation: (id: string) => Promise<void>;
+  /** Wipe guest AsyncStorage + in-memory pins (call on login / logout). */
+  clearGuestLocation: () => Promise<void>;
 };
 
 let detectInFlight: Promise<boolean> | null = null;
@@ -65,9 +68,26 @@ function isLoggedIn(): boolean {
   return Boolean(useAuthStore.getState().token);
 }
 
-async function persist(selectedId: string | null, saved: SavedLocation[]) {
+/** Guest-only disk write. Logged-in users never touch location AsyncStorage. */
+async function persistGuest(selectedId: string | null, saved: SavedLocation[]) {
+  if (isLoggedIn()) return;
   const payload: PersistedV2 = { selectedId, saved };
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+}
+
+async function clearLocationDisk(): Promise<void> {
+  await Promise.all([AsyncStorage.removeItem(STORAGE_KEY), AsyncStorage.removeItem(LEGACY_KEY)]);
+}
+
+function emptyLocationPatch(): Partial<LocationState> {
+  return {
+    selected: null,
+    saved: [],
+    selectedId: null,
+    hasCachedLocation: false,
+    status: "idle",
+    statusReason: null,
+  };
 }
 
 function pickSelected(saved: SavedLocation[], selectedId: string | null): SelectedLocation | null {
@@ -195,7 +215,10 @@ async function applyLocal(
   const selected = pickSelected(cleaned, selectedId);
   const sid =
     selected && "id" in selected ? (selected as SavedLocation).id : cleaned[0]?.id ?? null;
-  await persist(sid, cleaned);
+  // Disk only for guests — logged-in session is memory/server only.
+  if (!isLoggedIn()) {
+    await persistGuest(sid, cleaned);
+  }
   set({
     saved: cleaned,
     selectedId: sid,
@@ -212,7 +235,8 @@ function applyFromAddressStore(set: (partial: Partial<LocationState>) => void) {
   const selected = pickSelected(saved, selectedId);
   const sid =
     selected && "id" in selected ? (selected as SavedLocation).id : saved[0]?.id ?? null;
-  void persist(sid, saved);
+  // Server is source of truth — never mirror into guest localStorage.
+  void clearLocationDisk();
   set({
     saved,
     selectedId: sid,
@@ -236,10 +260,26 @@ export const useLocationStore = create<LocationState>((set, get) => ({
 
   hydrate: async () => {
     try {
-      const [rawV2, rawLegacy, deniedRaw] = await Promise.all([
+      const deniedRaw = await AsyncStorage.getItem(DENIED_KEY);
+      const deniedAsked = deniedRaw === "1";
+
+      // Prefer persisted auth token so parallel root hydrate is correct even
+      // before useAuthStore.token is set.
+      const token = (await readToken()) || useAuthStore.getState().token;
+      if (token) {
+        await clearLocationDisk();
+        set({
+          ...emptyLocationPatch(),
+          deniedAsked,
+          hasHydrated: true,
+        });
+        void get().syncWithServer();
+        return;
+      }
+
+      const [rawV2, rawLegacy] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEY),
         AsyncStorage.getItem(LEGACY_KEY),
-        AsyncStorage.getItem(DENIED_KEY),
       ]);
 
       let saved: SavedLocation[] = [];
@@ -263,27 +303,19 @@ export const useLocationStore = create<LocationState>((set, get) => ({
       const selected = pickSelected(saved, selectedId);
       selectedId = selected && "id" in selected ? (selected as SavedLocation).id : saved[0]?.id ?? null;
 
-      await persist(selectedId, saved);
+      await persistGuest(selectedId, saved);
       set({
         saved,
         selectedId,
         selected,
         hasCachedLocation: saved.length > 0,
-        deniedAsked: deniedRaw === "1",
+        deniedAsked,
         hasHydrated: true,
         status: selected ? "detected" : "idle",
       });
-
-      // If already signed in, replace local list with DB (and migrate orphans).
-      if (isLoggedIn()) {
-        void get().syncWithServer();
-      }
     } catch {
       set({
-        selected: null,
-        saved: [],
-        selectedId: null,
-        hasCachedLocation: false,
+        ...emptyLocationPatch(),
         deniedAsked: false,
         hasHydrated: true,
       });
@@ -295,38 +327,25 @@ export const useLocationStore = create<LocationState>((set, get) => ({
     if (syncInFlight) return syncInFlight;
     syncInFlight = (async () => {
       try {
+        // Guest pins must not survive into a signed-in session.
+        await clearLocationDisk();
         await useAddressStore.getState().refresh();
-        let { addresses } = useAddressStore.getState();
-
-        // One-time migrate: local named pins with coords → DB when server is empty.
-        if (addresses.length === 0) {
-          const local = sanitizeSaved(get().saved).filter(
-            (s) =>
-              !isPlaceholderLocation(s) &&
-              s.latitude != null &&
-              s.longitude != null &&
-              Number.isFinite(s.latitude) &&
-              Number.isFinite(s.longitude),
-          );
-          for (const loc of local.slice(0, MAX_SAVED_LOCATIONS)) {
-            try {
-              await useAddressStore.getState().addAddress(locationToAddressPayload(loc));
-            } catch {
-              // Stop on first failure (e.g. limit / network).
-              break;
-            }
-          }
-          addresses = useAddressStore.getState().addresses;
-        }
-
         applyFromAddressStore(set);
       } catch {
-        // Keep whatever local/cache already shows.
+        // Keep in-memory server projection if refresh already applied; otherwise empty.
+        if (!useAddressStore.getState().addresses.length) {
+          set(emptyLocationPatch());
+        }
       } finally {
         syncInFlight = null;
       }
     })();
     return syncInFlight;
+  },
+
+  clearGuestLocation: async () => {
+    await clearLocationDisk();
+    set(emptyLocationPatch());
   },
 
   detectCurrentLocation: (forcePrompt = false) => {
@@ -410,7 +429,10 @@ export const useLocationStore = create<LocationState>((set, get) => ({
         !Number.isFinite(incoming.latitude) ||
         !Number.isFinite(incoming.longitude)
       ) {
-        // Fall back to local-only if we somehow lack coordinates.
+        // No coords to save on the server — memory only, never guest disk.
+        const id = newId();
+        await applyLocal(set, [{ ...incoming, id }, ...get().saved], id);
+        return { ok: true };
       } else {
         const addrStore = useAddressStore.getState();
         const labelKey = norm(incoming.label);
@@ -437,12 +459,18 @@ export const useLocationStore = create<LocationState>((set, get) => ({
         } catch (e) {
           const msg = e instanceof Error ? e.message : "";
           if (/limit|ADDRESS_LIMIT|409/i.test(msg)) return { ok: false, reason: "limit" };
-          // Fall through to local persist if the API fails (offline).
+          // Offline logged-in: memory only — never write guest AsyncStorage.
+          const id = existing?.id ?? newId();
+          const rest = get().saved.filter(
+            (s) => s.id !== id && norm(s.label) !== norm(incoming.label),
+          );
+          await applyLocal(set, [{ ...incoming, id }, ...rest], id);
+          return { ok: true };
         }
       }
     }
 
-    // Guest / offline: AsyncStorage only.
+    // Guest: AsyncStorage only.
     let saved = sanitizeSaved([...get().saved]);
     const incomingCoords = coordsKey(incoming.latitude, incoming.longitude);
     saved = saved.filter((s) => {
@@ -480,7 +508,7 @@ export const useLocationStore = create<LocationState>((set, get) => ({
       return;
     }
 
-    await persist(id, get().saved);
+    await persistGuest(id, get().saved);
     set({ selectedId: id, selected: entry, status: "detected", statusReason: null });
   },
 

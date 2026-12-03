@@ -21,11 +21,13 @@ export default function LocationScreen() {
   const user = useAuthStore((s) => s.user);
 
   const goBack = () => {
+    // Without a saved location the root LocationRequiredSheet will reappear
+    // and block browsing — never skip into the app empty-handed.
     if (router.canGoBack()) router.back();
-    else router.replace(user ? "/(tabs)/home" : "/");
+    else router.replace(selected ? (user ? "/(tabs)/home" : "/") : "/");
   };
 
-  const proceed = () => router.replace(user ? "/(tabs)/home" : "/login");
+  const proceed = () => router.replace("/(tabs)/home");
 
   /** One-shot GPS, then open the map so the user can name the place before saving. */
   const onUseCurrentLocation = async () => {

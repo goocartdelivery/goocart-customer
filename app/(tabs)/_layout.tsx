@@ -1,12 +1,12 @@
-import { Platform, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { Tabs, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, spacing } from "@/theme";
+import { colors } from "@/theme";
 import { Icon, IconName } from "@/components/Icon";
 import { useCartItemCount } from "@/store/useCartStore";
 import { useStoreCartItemCount } from "@/store/useStoreCartStore";
 import { ActiveOrderBar } from "@/orders/ActiveOrderBar";
-import { GroceryStickyCartBar } from "@/components/home/GroceryStickyCartBar";
+import { STICKY_CART_STRIP_GAP, STICKY_CART_STRIP_HEIGHT, useStickyCartStripCount } from "@/components/AppStickyCartBar";
 
 const TAB_BAR_CONTENT_HEIGHT = 64;
 
@@ -14,12 +14,15 @@ export default function TabsLayout() {
   const cartCount = useCartItemCount();
   const storeCartCount = useStoreCartItemCount();
   const badgeCount = cartCount + storeCartCount;
+  const stickyStrips = useStickyCartStripCount();
   // Android gesture navigation and iPhone home indicators both eat into the
   // bottom edge; without this the tab bar sits under the system bar.
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
   const pathname = usePathname();
   const onAccount = pathname?.endsWith("/account") ?? false;
+  const stickyStackHeight =
+    stickyStrips > 0 ? stickyStrips * STICKY_CART_STRIP_HEIGHT + (stickyStrips - 1) * STICKY_CART_STRIP_GAP + STICKY_CART_STRIP_GAP : 0;
 
   const tab = (name: string, title: string, icon: IconName, activeIcon: IconName) => (
     <Tabs.Screen
@@ -48,13 +51,17 @@ export default function TabsLayout() {
           tabBarItemStyle: { paddingVertical: 2 },
           tabBarBadgeStyle: { backgroundColor: colors.primary, color: colors.white, fontSize: 10, fontWeight: "700", minWidth: 18, height: 18 },
           tabBarStyle: {
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-            borderTopWidth: 1,
+            backgroundColor: colors.white,
+            borderTopColor: "#EDE8E4",
+            borderTopWidth: StyleSheet.hairlineWidth,
             height: TAB_BAR_CONTENT_HEIGHT + bottomInset,
             paddingBottom: bottomInset,
             paddingTop: 6,
-            elevation: 8,
+            elevation: 12,
+            shadowColor: "#1A120B",
+            shadowOpacity: 0.08,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: -4 },
           },
         }}
       >
@@ -66,15 +73,10 @@ export default function TabsLayout() {
         {/* Search stays routable from the home search bar, but is not a tab. */}
         <Tabs.Screen name="search" options={{ href: null }} />
       </Tabs>
-      {/* Floating active-order bar — sits above the bottom nav, across all tabs
-          (hierarchy: content → bar → tab bar → safe area). Only appears while
-          an order is live; delivered/cancelled orders hide it. Never shown on
-          the Account tab, which intentionally stays free of ongoing orders. */}
-      {!onAccount ? <ActiveOrderBar bottomOffset={TAB_BAR_CONTENT_HEIGHT + bottomInset + 12} /> : null}
-      {/* Sticky grocery/store cart bar. Sits directly above the bottom nav with
-          only a small gap — never floating mid-screen. Hidden on the Cart tab
-          and whenever the store cart is empty (see GroceryStickyCartBar). */}
-      <GroceryStickyCartBar bottomOffset={TAB_BAR_CONTENT_HEIGHT + bottomInset + spacing.sm} />
+      {/* Live order bar stacks above the sticky cart strip(s) when both show. */}
+      {!onAccount ? (
+        <ActiveOrderBar bottomOffset={TAB_BAR_CONTENT_HEIGHT + bottomInset + 12 + stickyStackHeight} />
+      ) : null}
     </View>
   );
 }
