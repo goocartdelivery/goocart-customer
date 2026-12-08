@@ -12,7 +12,7 @@ export function OutOfServiceAreaState() {
       <EmptyState
         icon="storefront"
         title="No service available"
-        copy={`No store available at this moment. We only serve within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem — change your location to continue.`}
+        copy={`No store available at this moment. We only serve within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand — change your location to continue.`}
       />
       <PrimaryButton label="Change location" onPress={() => router.push("/location")} />
     </View>

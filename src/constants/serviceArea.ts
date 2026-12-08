@@ -1,22 +1,28 @@
-/** Local ops footprint for Bike Taxi / Parcel pickup & drop maps. */
+/**
+ * Goocart service footprint for Jangareddygudem.
+ * Center = APSRTC Bus Stand (478W+Q6J), West Godavari, Andhra Pradesh.
+ * Services (food, grocery, rides, parcels, etc.) are only available inside
+ * this circle — home UI and map pickers enforce it client-side.
+ */
 export const SERVICE_AREA_CENTER = {
-  latitude: 17.4362,
-  longitude: 81.2661,
+  latitude: 17.117022,
+  longitude: 81.295422,
 } as const;
 
-/** Max road-radius from Jangareddygudem (West Godavari, AP). */
-export const SERVICE_AREA_RADIUS_KM = 40;
+/** Max radius from the bus stand where Goocart operates. */
+export const SERVICE_AREA_RADIUS_KM = 20;
 export const SERVICE_AREA_RADIUS_M = SERVICE_AREA_RADIUS_KM * 1000;
 
-/** Map viewport that roughly frames the 40 km circle with a little padding. */
+/** Map viewport that roughly frames the 20 km circle with a little padding. */
 export const SERVICE_AREA_DELTA = {
-  // ~40 km radius ≈ 0.36° lat; pad so the full circle fits on screen.
-  latitudeDelta: 0.85,
-  longitudeDelta: 0.85,
+  // ~20 km ≈ 0.18° lat; pad so the full circle fits on screen.
+  latitudeDelta: 0.45,
+  longitudeDelta: 0.45,
 } as const;
 
 /** Quick-search chips near Jangareddygudem (not pan-India metros). */
 export const SERVICE_AREA_POPULAR_PLACES = [
+  "Jangareddygudem Bus Stand",
   "Jangareddygudem",
   "Tadepalligudem",
   "Kovvur",

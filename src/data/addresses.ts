@@ -12,8 +12,8 @@ export const seedAddresses: Address[] = [
     pincode: "534447",
     contactName: "Demo Customer",
     contactPhone: "9999999999",
-    latitude: 17.4362,
-    longitude: 81.2661,
+    latitude: 17.117022,
+    longitude: 81.295422,
   },
   {
     id: "addr-work",

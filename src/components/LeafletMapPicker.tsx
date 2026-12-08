@@ -53,7 +53,7 @@ const COORD_EPS = 0.00025;
 /** Keep showing the previous address while coords stay within ~80m. */
 const KEEP_ADDRESS_EPS = 0.0007;
 const NAME_PRESETS: NamePreset[] = ["Home", "Work", "Other"];
-const OUTSIDE_AREA_MESSAGE = `Pick a spot within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem`;
+const OUTSIDE_AREA_MESSAGE = `Pick a spot within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand`;
 
 function sameCoords(
   a: { latitude: number; longitude: number },

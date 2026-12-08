@@ -22,8 +22,8 @@ async function searchNominatim(query: string, near?: { latitude: number; longitu
     // India bounding box: south-west (68.0, 6.5) to north-east (97.5, 37.1)
     params.set("viewbox", "68.0,6.5,97.5,37.1");
     if (near) {
-      // ~40 km box around Jangareddygudem / current bias point (1° lat ≈ 111 km).
-      const delta = 0.4;
+      // ~20 km service radius around Jangareddygudem Bus Stand (1° lat ≈ 111 km).
+      const delta = 0.22;
       params.set("viewbox", `${near.longitude - delta},${near.latitude + delta},${near.longitude + delta},${near.latitude - delta}`);
       params.set("bounded", "1");
     }

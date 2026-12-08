@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Icon } from "@/components/Icon";
@@ -29,6 +29,10 @@ async function servicePricing(label: string): Promise<ServicePricing | null> {
   return pricingPromise;
 }
 
+function tripKeyFor(pickup: RideLocation | null, drop: RideLocation | null): string {
+  return `${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
+}
+
 export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const isParcel = config.type === "PARCEL";
   const pickup = useRideBookingStore((s) => s.pickup);
@@ -41,29 +45,77 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const [pricing, setPricing] = useState<ServicePricing | null>(null);
   const [packageType, setPackageType] = useState("Small package");
   const [preview, setPreview] = useState<FarePreview | null>(null);
+  const [previewFor, setPreviewFor] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
+  const fareRequestSeq = useRef(0);
+
+  const tripKey = tripKeyFor(pickup, drop);
+  const previewIsCurrent = preview !== null && previewFor === tripKey && Boolean(preview.distanceKm);
 
   useEffect(() => {
     void servicePricing(config.tabLabel).then(setPricing);
   }, [config.tabLabel]);
+
+  // When pickup/drop change, drop any quote that belonged to the previous trip
+  // and re-fetch so the fare always matches the pins on the map.
+  useEffect(() => {
+    if (!pickup || !drop) {
+      setPreview(null);
+      setPreviewFor(null);
+      return;
+    }
+    if (previewFor === tripKey) return;
+
+    setPreview(null);
+    setError("");
+    const seq = ++fareRequestSeq.current;
+    setChecking(true);
+    void (async () => {
+      try {
+        const result = await serviceOrderService.farePreview(
+          config.type,
+          pickup.address,
+          drop.address,
+          pickup,
+          drop,
+        );
+        if (fareRequestSeq.current !== seq) return;
+        setPreview(result);
+        setPreviewFor(tripKey);
+      } catch (e) {
+        if (fareRequestSeq.current !== seq) return;
+        setPreview(null);
+        setPreviewFor(null);
+        setError(e instanceof Error ? e.message : "Could not calculate a fare.");
+      } finally {
+        if (fareRequestSeq.current === seq) setChecking(false);
+      }
+    })();
+  }, [pickup, drop, tripKey, previewFor, config.type]);
 
   const checkFare = async () => {
     if (!pickup || !drop) {
       setError("Set both a pickup and drop location.");
       return;
     }
+    const seq = ++fareRequestSeq.current;
     setChecking(true);
     setError("");
     try {
       // Fare comes from the server only — distance is never guessed on-device.
-      setPreview(await serviceOrderService.farePreview(config.type, pickup.address, drop.address, pickup, drop));
+      const result = await serviceOrderService.farePreview(config.type, pickup.address, drop.address, pickup, drop);
+      if (fareRequestSeq.current !== seq) return;
+      setPreview(result);
+      setPreviewFor(tripKeyFor(pickup, drop));
     } catch (e) {
+      if (fareRequestSeq.current !== seq) return;
       setPreview(null);
+      setPreviewFor(null);
       setError(e instanceof Error ? e.message : "Could not calculate a fare.");
     } finally {
-      setChecking(false);
+      if (fareRequestSeq.current === seq) setChecking(false);
     }
   };
 
@@ -74,6 +126,10 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
     }
     if (!pickup || !drop) {
       setError("Set both a pickup and drop location.");
+      return;
+    }
+    if (!previewIsCurrent) {
+      setError("Check the fare for these locations before booking.");
       return;
     }
     setBooking(true);
@@ -90,6 +146,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
         dropLongitude: drop.longitude,
       });
       setPreview(null);
+      setPreviewFor(null);
       Alert.alert("Confirmed", `${order.reference} has been booked for ₹${order.total}.`, [
         { text: "View activity", onPress: () => router.replace("/(tabs)/activity") },
       ]);
@@ -100,17 +157,28 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
     }
   };
 
+  const openPicker = (field: "pickup" | "drop") => {
+    // Clear immediately so a stale fare never sits under new addresses.
+    setPreview(null);
+    setPreviewFor(null);
+    setError("");
+    router.push({ pathname: "/location-picker", params: { field } });
+  };
+
   const savedPlaces = addresses.filter((a) => a.latitude != null);
   const applySaved = (field: "pickup" | "drop", a: (typeof addresses)[number]) => {
     const loc: RideLocation = { latitude: a.latitude, longitude: a.longitude, address: `${a.line1}, ${a.city}` };
+    setPreview(null);
+    setPreviewFor(null);
+    setError("");
     if (field === "pickup") setPickup(loc);
     else setDrop(loc);
   };
 
   return (
     <View style={[styles.card, { borderTopColor: config.theme.primary }]}>
-      <LocationRow label="Pickup" value={pickup} onPress={() => router.push({ pathname: "/location-picker", params: { field: "pickup" } })} />
-      <LocationRow label="Drop" value={drop} onPress={() => router.push({ pathname: "/location-picker", params: { field: "drop" } })} />
+      <LocationRow label="Pickup" value={pickup} onPress={() => openPicker("pickup")} />
+      <LocationRow label="Drop" value={drop} onPress={() => openPicker("drop")} />
       {isParcel ? (
         <View style={styles.field}>
           <Text style={typography.captionStrong}>Package type</Text>
@@ -148,25 +216,38 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      {preview && preview.distanceKm ? (
+      {previewIsCurrent ? (
         <FareOverlay
           pickupName={pickup?.address ?? ""}
           dropName={drop?.address ?? ""}
-          distanceKm={preview.distanceKm}
-          baseFare={preview.baseFare}
-          perKm={preview.perKm}
-          platformFee={preview.platformFee}
-          total={preview.total}
+          distanceKm={preview!.distanceKm}
+          baseFare={preview!.baseFare}
+          perKm={preview!.perKm}
+          platformFee={preview!.platformFee}
+          total={preview!.total}
           onBook={() => void book()}
           booking={booking}
         />
       ) : (
         <>
           <Text style={typography.caption}>
-            {pricing ? `From ₹${pricing.baseFare} • ₹${pricing.perKm}/km • Check the fare before booking.` : "Loading live pricing…"}
+            {checking
+              ? "Updating fare for these locations…"
+              : pricing
+                ? `From ₹${pricing.baseFare} • ₹${pricing.perKm}/km • Fare updates when you change pickup or drop.`
+                : "Loading live pricing…"}
           </Text>
-          <PrimaryButton label={checking ? "Checking…" : "Check fare"} variant="outline" onPress={() => void checkFare()} disabled={checking || !pricing || !pickup || !drop} />
-          <PrimaryButton label={booking ? "Booking…" : user ? `Book ${config.tabLabel}` : "Sign in to book"} onPress={() => void book()} disabled={booking || !preview} />
+          <PrimaryButton
+            label={checking ? "Checking…" : "Check fare"}
+            variant="outline"
+            onPress={() => void checkFare()}
+            disabled={checking || !pricing || !pickup || !drop}
+          />
+          <PrimaryButton
+            label={booking ? "Booking…" : user ? `Book ${config.tabLabel}` : "Sign in to book"}
+            onPress={() => void book()}
+            disabled={booking || !previewIsCurrent}
+          />
         </>
       )}
     </View>

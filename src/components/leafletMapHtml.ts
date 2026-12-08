@@ -1,11 +1,16 @@
+import {
+  SERVICE_AREA_CENTER,
+  SERVICE_AREA_RADIUS_M,
+} from "@/constants/serviceArea";
+
 /** Shared Leaflet + OpenStreetMap HTML for native WebView and web iframe. */
 export function buildLeafletHtml(lat: number, lng: number): string {
-  // Jangareddygudem service footprint (~40 km). Keep in sync with
-  // src/constants/serviceArea.ts (center 17.4362, 81.2661).
-  const serviceLat = 17.4362;
-  const serviceLng = 81.2661;
-  const radiusM = 40000;
-  const pad = 0.4;
+  // Keep in sync with src/constants/serviceArea.ts — Jangareddygudem bus stand + 20 km.
+  const serviceLat = SERVICE_AREA_CENTER.latitude;
+  const serviceLng = SERVICE_AREA_CENTER.longitude;
+  const radiusM = SERVICE_AREA_RADIUS_M;
+  // ~20 km ≈ 0.18°; pad so panning stays near the service circle.
+  const pad = 0.22;
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -44,6 +49,13 @@ export function buildLeafletHtml(lat: number, lng: number): string {
       fillColor: '#FF6B35',
       fillOpacity: 0.12
     }).addTo(window.map);
+    L.circleMarker(serviceCenter, {
+      radius: 6,
+      color: '#FF6B35',
+      weight: 2,
+      fillColor: '#fff',
+      fillOpacity: 1
+    }).addTo(window.map).bindTooltip('Jangareddygudem Bus Stand', { permanent: false });
 
     // While true, moveend is from our own setMapView / flyTo — do not post
     // back to React (that loop was causing "Detecting…" to blink forever).

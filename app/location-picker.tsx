@@ -26,7 +26,7 @@ export default function LocationPickerScreen() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScreenHeader
         title={title}
-        subtitle={`Within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem · pan the map to place the pin`}
+        subtitle={`Within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand · pan the map to place the pin`}
       />
       <LeafletMapPicker
         initialLocation={initialLocation}

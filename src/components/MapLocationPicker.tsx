@@ -3,6 +3,12 @@ import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, Vie
 import MapView, { Circle, Marker, PROVIDER_GOOGLE, Region } from "react-native-maps";
 import { Icon } from "@/components/Icon";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import {
+  SERVICE_AREA_CENTER,
+  SERVICE_AREA_RADIUS_KM,
+  SERVICE_AREA_RADIUS_M,
+  isInsideServiceArea,
+} from "@/constants/serviceArea";
 import { ensureForegroundPermission, locationService } from "@/services/LocationService";
 import { reverseGeocodeDetailed } from "@/services/PlacesService";
 import { colors, radius, spacing, typography } from "@/theme";
@@ -31,16 +37,15 @@ type Props = {
 };
 
 const DEFAULT_DELTA = 0.01;
-// Default viewport so the map has somewhere sensible to start — the same
-// fallback the ride-booking picker uses. The confirmed location is always the
-// settled pin/center, never this preset.
-const FALLBACK_LATITUDE = 17.4362;
-const FALLBACK_LONGITUDE = 81.2661;
+// Default viewport = Jangareddygudem APSRTC Bus Stand (service-area center).
+const FALLBACK_LATITUDE = SERVICE_AREA_CENTER.latitude;
+const FALLBACK_LONGITUDE = SERVICE_AREA_CENTER.longitude;
 // Reverse geocoding only runs once the map has settled and the settle timer
 // has elapsed — never per tiny drag frame.
 const RESOLVE_SETTLE_MS = 400;
 
 const GEOCODE_FAILED_MESSAGE = "We couldn't determine the address. You can still confirm this location and edit the details.";
+const OUTSIDE_AREA_MESSAGE = `Goocart only serves within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand. Move the pin inside the orange circle.`;
 
 function coordsAddress(latitude: number, longitude: number): string {
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
@@ -254,10 +259,15 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
     })();
   };
 
-  const canConfirm = Boolean(resolved && region && !resolving && !locating);
+  const pinInside = resolved ? isInsideServiceArea(resolved) : false;
+  const canConfirm = Boolean(resolved && region && !resolving && !locating && pinInside);
 
   const confirm = () => {
     if (!resolved || !canConfirm) return;
+    if (!isInsideServiceArea(resolved)) {
+      setError(OUTSIDE_AREA_MESSAGE);
+      return;
+    }
     onConfirm(resolved);
   };
 
@@ -273,6 +283,19 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
             onRegionChangeComplete={onRegionChangeComplete}
             showsUserLocation={false}
           >
+            <Circle
+              center={SERVICE_AREA_CENTER}
+              radius={SERVICE_AREA_RADIUS_M}
+              strokeColor="rgba(255, 107, 53, 0.9)"
+              fillColor="rgba(255, 107, 53, 0.12)"
+              strokeWidth={2}
+            />
+            <Marker
+              coordinate={SERVICE_AREA_CENTER}
+              title="Jangareddygudem Bus Stand"
+              description={`Service area center · ${SERVICE_AREA_RADIUS_KM} km radius`}
+              pinColor={colors.primary}
+            />
             {userLocation ? <PulsingDot coordinates={userLocation} /> : null}
             {userLocation ? (
               <Circle
@@ -323,7 +346,11 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
             {resolving ? "📍 Detecting this location…" : resolved?.address ?? "Move the map to choose a location"}
           </Text>
         </View>
-        {error ? (
+        {resolved && !resolving && !pinInside ? (
+          <View style={styles.errorRow}>
+            <Text style={styles.error}>{OUTSIDE_AREA_MESSAGE}</Text>
+          </View>
+        ) : error ? (
           <View style={styles.errorRow}>
             <Text style={styles.error}>{error}</Text>
             <Pressable style={styles.retryBtn} onPress={retryAutoLocate}>

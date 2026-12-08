@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -38,6 +38,7 @@ export default function ServiceScreen(){
   const [checkingFare,setCheckingFare]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const fareRequestSeq=useRef(0);
   const isJob=service==="BIKE_TAXI"||service==="PARCEL";
   const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
   const previewIsCurrent=preview!==null&&previewFor===tripKey;
@@ -53,6 +54,30 @@ export default function ServiceScreen(){
   },[isJob,location]);
 
   useEffect(()=>{let cancelled=false;(async()=>{try{const config=await serviceOrderService.configuration();const enabled=config.services.find((row)=>row.key===API_KEY[service])?.enabled!==false;if(!enabled)throw new Error(`${meta.label} is temporarily unavailable.`);if(isJob){if(!cancelled)setPricing(config.pricing.find((row)=>row.service===meta.label)||null);}else{const rows=await serviceOrderService.products(API_KEY[service]);if(!cancelled)setProducts(rows);}setError("");}catch(e){if(!cancelled){setError(e instanceof Error?e.message:"Could not load this service");setProducts([]);}}})();return()=>{cancelled=true;};},[isJob,meta.label,service]);
+
+  // Re-quote whenever pickup/drop change so the fare never sticks to an old trip.
+  useEffect(()=>{
+    if(!isJob)return;
+    if(!pickup||!drop){setPreview(null);setPreviewFor(null);return;}
+    if(previewFor===tripKey)return;
+    setPreview(null);setError("");
+    const seq=++fareRequestSeq.current;
+    setCheckingFare(true);
+    void(async()=>{
+      try{
+        const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop);
+        if(fareRequestSeq.current!==seq)return;
+        setPreview(result);setPreviewFor(tripKey);
+      }catch(e){
+        if(fareRequestSeq.current!==seq)return;
+        setPreview(null);setPreviewFor(null);
+        setError(e instanceof Error?e.message:"Could not calculate a fare for these locations");
+      }finally{
+        if(fareRequestSeq.current===seq)setCheckingFare(false);
+      }
+    })();
+  },[isJob,pickup,drop,tripKey,previewFor,service]);
+
   const storeCount = storeItems.reduce((sum, i) => sum + i.quantity, 0);
   const qtyFor = (id: string) => storeItems.find((i) => i.productId === id)?.quantity ?? 0;
   const change = (id: string, by: number) => {
@@ -70,14 +95,18 @@ export default function ServiceScreen(){
   // is exactly what booking will charge.
   const checkFare=async()=>{
     if(!pickup||!drop){setError("Set both a pickup and drop location.");return;}
+    const seq=++fareRequestSeq.current;
     setCheckingFare(true);setError("");
     try{
       const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop);
+      if(fareRequestSeq.current!==seq)return;
       setPreview(result);setPreviewFor(tripKey);
-    }catch(e){setPreview(null);setPreviewFor(null);setError(e instanceof Error?e.message:"Could not calculate a fare for these locations");}
-    finally{setCheckingFare(false);}
+    }catch(e){
+      if(fareRequestSeq.current!==seq)return;
+      setPreview(null);setPreviewFor(null);setError(e instanceof Error?e.message:"Could not calculate a fare for these locations");
+    }
+    finally{if(fareRequestSeq.current===seq)setCheckingFare(false);}
   };
-
   const book=async()=>{
     if(!user){router.push({pathname:"/login",params:{returnTo:`/service/${service}`}});return;}
     if(isJob&&(!pickup||!drop)){setError("Set both a pickup and drop location.");return;}
