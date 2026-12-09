@@ -8,6 +8,8 @@ export type RestaurantFilter = {
   vegOnly?: boolean;
   withOffers?: boolean;
   cuisine?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type SearchResult = {
@@ -38,7 +40,7 @@ export type Dish = {
 export interface RestaurantServiceInterface {
   listRestaurants(filter?: RestaurantFilter): Promise<Restaurant[]>;
   getRestaurantWithMenu(id: string): Promise<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] } | null>;
-  searchFood(query: string): Promise<SearchResult>;
+  searchFood(query: string, latitude?: number | null, longitude?: number | null): Promise<SearchResult>;
   dishesByCategory(keywords: string[]): Promise<Dish[]>;
 }
 
@@ -51,6 +53,8 @@ class ApiRestaurantService implements RestaurantServiceInterface {
       vegOnly: filter.vegOnly ? "true" : undefined,
       withOffers: filter.withOffers ? "true" : undefined,
       cuisine: filter.cuisine,
+      latitude: filter.latitude ?? undefined,
+      longitude: filter.longitude ?? undefined,
     });
     return data.restaurants;
   }
@@ -65,8 +69,8 @@ class ApiRestaurantService implements RestaurantServiceInterface {
     }
   }
 
-  async searchFood(query: string): Promise<SearchResult> {
-    return apiGet<SearchResult>("/api/v1/catalog/search", { q: query });
+  async searchFood(query: string, latitude?: number | null, longitude?: number | null): Promise<SearchResult> {
+    return apiGet<SearchResult>("/api/v1/catalog/search", { q: query, latitude: latitude ?? undefined, longitude: longitude ?? undefined });
   }
 
   async dishesByCategory(keywords: string[]): Promise<Dish[]> {

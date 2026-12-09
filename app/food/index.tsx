@@ -39,14 +39,14 @@ export default function FoodHomeScreen() {
 
   const load = useCallback(async () => {
     try {
-      const list = await restaurantService.listRestaurants();
+      const list = await restaurantService.listRestaurants({ latitude: location?.latitude, longitude: location?.longitude });
       setRestaurants(list);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load restaurants.");
       setRestaurants(null);
     }
-  }, []);
+  }, [location?.latitude, location?.longitude]);
 
   useEffect(() => {
     // load() is async: every setState inside it runs after an await, so this

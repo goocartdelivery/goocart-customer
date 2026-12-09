@@ -14,6 +14,7 @@ type Props = {
 
 export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFav }: Props) {
   const eta = `${restaurant.deliveryTimeMin}–${restaurant.deliveryTimeMax} min`;
+  const distance = Number.isFinite(restaurant.distanceKm) ? `${restaurant.distanceKm.toFixed(1)} km · ` : "";
 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, wide && styles.cardWide, pressed && styles.pressed]}>
@@ -60,7 +61,7 @@ export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFa
         </Text>
 
         <Text style={styles.meta} numberOfLines={1}>
-          {restaurant.distanceKm} km · {restaurant.area.split(",")[0]}
+          {distance}{restaurant.area.split(",")[0]}
           {restaurant.priceForOne ? ` · ₹${restaurant.priceForOne} for one` : ""}
         </Text>
 

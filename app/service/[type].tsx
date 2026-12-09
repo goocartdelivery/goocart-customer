@@ -7,7 +7,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { EmptyState } from "@/components/EmptyState";
 import { RemoteImage } from "@/components/RemoteImage";
 import { serviceMeta } from "@/constants/services";
-import { FarePreview, serviceOrderService, ServicePricing, ServiceProduct } from "@/services/ServiceOrderService";
+import { FarePreview, serviceOrderService, ServicePricing, ServiceProduct, getActiveJobOrder, ServiceOrder } from "@/services/ServiceOrderService";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useRideBookingStore } from "@/store/useRideBookingStore";
@@ -38,10 +38,21 @@ export default function ServiceScreen(){
   const [checkingFare,setCheckingFare]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [activeJob,setActiveJob]=useState<ServiceOrder|null>(null);
+  const [checkingActiveJob,setCheckingActiveJob]=useState(true);
   const fareRequestSeq=useRef(0);
   const isJob=service==="BIKE_TAXI"||service==="PARCEL";
   const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
   const previewIsCurrent=preview!==null&&previewFor===tripKey;
+
+  useEffect(()=>{
+    if(!isJob){setCheckingActiveJob(false);return;}
+    let cancelled=false;
+    getActiveJobOrder().then((order)=>{if(!cancelled)setActiveJob(order);})
+      .catch(()=>{if(!cancelled)setError("Could not verify your active ride or parcel. Try again before booking.");})
+      .finally(()=>{if(!cancelled)setCheckingActiveJob(false);});
+    return()=>{cancelled=true;};
+  },[isJob]);
 
   // Default pickup to the app's already-selected general location so a rider
   // who already set "Home"/"Work" doesn't have to place the pickup pin from
@@ -113,6 +124,8 @@ export default function ServiceScreen(){
     if(!isJob){router.push("/checkout/store");return;}
     setBusy(true);setError("");
     try{
+      const existingJob=await getActiveJobOrder();
+      if(existingJob){setActiveJob(existingJob);setError(`You already have an active ${existingJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel.`);return;}
       const order=await serviceOrderService.place({
         service:API_KEY[service],pickup:pickup!.address,drop:drop!.address,packageType,
         pickupLatitude:pickup!.latitude,pickupLongitude:pickup!.longitude,
@@ -131,13 +144,14 @@ export default function ServiceScreen(){
       <LocationRow label="Drop" value={drop} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"drop"}});}}/>
       {service==="PARCEL"?<Field label="Package type" value={packageType} onChangeText={setPackageType}/>:null}
       <PrimaryButton label={checkingFare?"Checking…":"Check fare"} variant="outline" onPress={()=>void checkFare()} disabled={checkingFare||!pricing}/>
-      {previewIsCurrent&&preview?<View style={styles.quote}>
+      {activeJob?<Text style={styles.error}>You have an active {activeJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel. <Text onPress={()=>router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={{fontWeight:"800"}}>View activity</Text></Text>:null}
+      {previewIsCurrent&&preview&&!activeJob?<View style={styles.quote}>
         <View>
           <Text style={typography.caption}>{preview.distanceKm} km • ₹{preview.baseFare} base + ₹{preview.perKm}/km + ₹{preview.platformFee} fee</Text>
           <Text style={typography.h2}>₹{preview.total}</Text>
         </View>
       </View>:<Text style={typography.caption}>Check the fare before booking — distance is calculated from your addresses.</Text>}
-      <PrimaryButton label={busy?"Booking…":user?`Book ${meta.label}`:"Sign in to book"} onPress={()=>void book()} disabled={busy||!previewIsCurrent}/>
+      <PrimaryButton label={busy?"Booking…":user?`Book ${meta.label}`:"Sign in to book"} onPress={()=>void book()} disabled={busy||!previewIsCurrent||checkingActiveJob||!!activeJob}/>
     </View>:
     products===null?<Text style={typography.body}>Loading live products…</Text>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="Admin can add products and stock from the Catalog page."/>:<><Text style={typography.eyebrow}>AVAILABLE NOW</Text>{products.map((product)=><View key={product.id} style={styles.product}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={{flex:1}}><Text style={typography.bodyStrong}>{product.name}</Text>
           {product.prescriptionRequired ? <Text style={styles.rxTag}>Rx • PRESCRIPTION REQUIRED</Text> : null}

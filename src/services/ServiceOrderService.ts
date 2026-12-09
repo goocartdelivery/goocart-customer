@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from "@/services/apiClient";
+import { isServiceCancelled, isServiceOngoing } from "@/orders/orderStatus";
 
 export type ServiceProduct = { id:string; service:string; vendorId:string; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; mrp:number|null; unit:string|null; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
 export type ServicePricing = { service:string; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
@@ -24,3 +25,15 @@ export const serviceOrderService = {
   async place(body:unknown){ return (await apiPost<{order:ServiceOrder}>("/api/v1/customer/service-orders",body)).order; },
   async activity(){ return (await apiGet<{orders:ServiceOrder[]}>("/api/v1/customer/service-orders")).orders; },
 };
+
+/** Returns the customer's live ride or parcel, if one is already in progress. */
+export async function getActiveJobOrder(): Promise<ServiceOrder | null> {
+  const orders = await serviceOrderService.activity();
+  return orders
+    .filter((order) => {
+      const service = order.service.trim().toLowerCase();
+      const isRideOrParcel = service === "bike taxi" || service === "bike_taxi" || service === "parcel";
+      return isRideOrParcel && isServiceOngoing(order.status) && !isServiceCancelled(order.status);
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+}

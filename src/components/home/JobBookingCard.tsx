@@ -6,7 +6,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { FareOverlay } from "@/components/FareOverlay";
 import { RideMapPreview } from "@/components/RideMapPreview";
 import { ServiceConfig } from "@/constants/serviceHome";
-import { serviceOrderService, FarePreview, ServicePricing } from "@/services/ServiceOrderService";
+import { serviceOrderService, FarePreview, ServicePricing, getActiveJobOrder, ServiceOrder } from "@/services/ServiceOrderService";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useRideBookingStore, RideLocation } from "@/store/useRideBookingStore";
 import { useAddressStore } from "@/store/useAddressStore";
@@ -49,6 +49,8 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
+  const [activeJob, setActiveJob] = useState<ServiceOrder | null>(null);
+  const [checkingActiveJob, setCheckingActiveJob] = useState(true);
   const fareRequestSeq = useRef(0);
 
   const tripKey = tripKeyFor(pickup, drop);
@@ -57,6 +59,15 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   useEffect(() => {
     void servicePricing(config.tabLabel).then(setPricing);
   }, [config.tabLabel]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getActiveJobOrder()
+      .then((order) => { if (!cancelled) setActiveJob(order); })
+      .catch(() => { if (!cancelled) setError("Could not verify your active ride or parcel. Try again before booking."); })
+      .finally(() => { if (!cancelled) setCheckingActiveJob(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   // When pickup/drop change, drop any quote that belonged to the previous trip
   // and re-fetch so the fare always matches the pins on the map.
@@ -135,6 +146,12 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
     setBooking(true);
     setError("");
     try {
+      const existingJob = await getActiveJobOrder();
+      if (existingJob) {
+        setActiveJob(existingJob);
+        setError(`You already have an active ${existingJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel.`);
+        return;
+      }
       const order = await serviceOrderService.place({
         service: config.type,
         pickup: pickup.address,
@@ -214,9 +231,10 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
         <RideMapPreview pickup={pickup} drop={drop} height={180} />
       ) : null}
 
+      {activeJob ? <Text style={styles.error}>You have an active {activeJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel. <Text onPress={() => router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={{fontWeight:"800"}}>View activity</Text></Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      {previewIsCurrent ? (
+      {previewIsCurrent && !activeJob ? (
         <FareOverlay
           pickupName={pickup?.address ?? ""}
           dropName={drop?.address ?? ""}
@@ -246,7 +264,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
           <PrimaryButton
             label={booking ? "Booking…" : user ? `Book ${config.tabLabel}` : "Sign in to book"}
             onPress={() => void book()}
-            disabled={booking || !previewIsCurrent}
+            disabled={booking || !previewIsCurrent || checkingActiveJob || !!activeJob}
           />
         </>
       )}

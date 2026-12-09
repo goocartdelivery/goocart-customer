@@ -16,11 +16,13 @@ import { serviceConfig } from "@/constants/serviceHome";
 import { filterSearchByCategory } from "@/utils/foodFilter";
 import { ServiceType } from "@/types";
 import { SearchResult } from "@/services/RestaurantService";
+import { useLocationStore } from "@/store/useLocationStore";
 
 const TRENDING = ["Chicken Biryani", "Pizza", "Milk", "Ice Cream"];
 const EMPTY_RESULTS: SearchResult = { restaurants: [], items: [] };
 
 export default function SearchScreen() {
+  const location = useLocationStore((s) => s.selected);
   const { service, category } = useLocalSearchParams<{ service?: ServiceType; category?: string }>();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult | null>(null);
@@ -70,7 +72,7 @@ export default function SearchScreen() {
 
     const timer = setTimeout(() => {
       restaurantService
-        .searchFood(term)
+        .searchFood(term, location?.latitude, location?.longitude)
         .then((r) => {
           if (cancelled) return;
           setResults(filterSearchByCategory(r, selectedCategory));
@@ -92,7 +94,7 @@ export default function SearchScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, selectedCategory, service]);
+  }, [query, selectedCategory, service, location?.latitude, location?.longitude]);
 
   const commitRecentSearch = useCallback(() => {
     const term = query.trim();

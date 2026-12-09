@@ -10,15 +10,17 @@ import { colors, spacing } from "@/theme";
 import { useFavoritesStore } from "@/store/useFavoritesStore";
 import { restaurantService } from "@/services/RestaurantService";
 import { Restaurant } from "@/types";
+import { useLocationStore } from "@/store/useLocationStore";
 
 export default function FavoritesScreen() {
   const favoriteIds = useFavoritesStore((s) => s.restaurantIds);
+  const location = useLocationStore((s) => s.selected);
   const [restaurants, setRestaurants] = useState<Restaurant[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     restaurantService
-      .listRestaurants()
+      .listRestaurants({ latitude: location?.latitude, longitude: location?.longitude })
       .then((list) => {
         if (!cancelled) setRestaurants(list);
       })
@@ -28,7 +30,7 @@ export default function FavoritesScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [location?.latitude, location?.longitude]);
 
   const favorites = (restaurants ?? []).filter((r) => favoriteIds.includes(r.id));
 
