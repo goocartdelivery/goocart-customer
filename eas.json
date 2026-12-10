@@ -16,7 +16,7 @@
       "autoIncrement": true,
       "environment": "production",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.yetrixtechnologies.com"
+        "EXPO_PUBLIC_API_URL": "https://api.goocartindia.com"
       },
       "android": {
         "buildType": "app-bundle"
@@ -27,7 +27,7 @@
       "distribution": "internal",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.yetrixtechnologies.com"
+        "EXPO_PUBLIC_API_URL": "https://api.goocartindia.com"
       },
       "android": {
         "buildType": "apk"
@@ -38,7 +38,7 @@
       "distribution": "internal",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.yetrixtechnologies.com"
+        "EXPO_PUBLIC_API_URL": "https://api.goocartindia.com"
       },
       "android": {
         "buildType": "apk"
