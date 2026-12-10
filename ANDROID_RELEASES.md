@@ -9,7 +9,7 @@ existing Goocart backend:
 | Vendor | `vendor/` | Goocart Vendor | `com.goocart.vendor` | `vendor/assets/images/` |
 | Delivery | `partner/` | Goocart Delivery Partner | `com.goocart.delivery` | `partner/assets/images/` |
 
-All production profiles use `https://goo-cart.onrender.com`. The shared build
+All production profiles use `https://api.yetrixtechnologies.com`. The shared build
 script rejects HTTP, localhost, private-network, dev, test, and staging API
 hosts before Gradle starts. Clear-text Android traffic is disabled in all three
 app configs.
