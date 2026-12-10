@@ -48,8 +48,11 @@ export function useLiveOrder(id: string | undefined) {
     const onUpdate = (payload: { orderId: string }) => {
       if (payload.orderId === id) void fetchOrder(id).then((o) => o && setOrder({ ...o }));
     };
-    const onLocation = (payload: { orderId: string; latitude: number; longitude: number }) => {
-      if (payload.orderId === id) setRiderPosition({ latitude: payload.latitude, longitude: payload.longitude });
+    const onLocation = (payload: { orderId: string; latitude: number; longitude: number; liveEtaMinutes?: number | null; remainingDistanceKm?: number | null }) => {
+      if (payload.orderId === id) {
+        setRiderPosition({ latitude: payload.latitude, longitude: payload.longitude });
+        setOrder((prev) => prev ? { ...prev, liveEtaMinutes: payload.liveEtaMinutes ?? prev.liveEtaMinutes, remainingDistanceKm: payload.remainingDistanceKm ?? prev.remainingDistanceKm } : prev);
+      }
     };
 
     socket.on("order:update", onUpdate);

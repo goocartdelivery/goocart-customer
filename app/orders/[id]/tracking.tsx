@@ -79,7 +79,9 @@ export default function OrderTrackingScreen() {
   const minutesElapsed = Math.floor((now - new Date(order.createdAt).getTime()) / 60000);
   const isOnDeliveryRoute = order.status === "PICKED_UP" || order.status === "ON_THE_WAY";
   const dropLocation = order.deliveryAddress;
-  const etaRemaining = isOnDeliveryRoute && riderPosition && typeof dropLocation?.latitude === "number" && typeof dropLocation.longitude === "number"
+  const etaRemaining = typeof order.liveEtaMinutes === "number"
+    ? order.liveEtaMinutes
+    : isOnDeliveryRoute && riderPosition && typeof dropLocation?.latitude === "number" && typeof dropLocation.longitude === "number"
     ? Math.max(1, Math.ceil((calculateDistanceKm(riderPosition, { latitude: dropLocation.latitude, longitude: dropLocation.longitude }) * 1.25 / 22) * 60))
     : Math.max(1, order.estimatedDeliveryMinutes - minutesElapsed);
 
@@ -108,6 +110,7 @@ export default function OrderTrackingScreen() {
               {order.status === "VENDOR_REJECTED" ? `${order.restaurantName} could not accept this order.` : "This order was cancelled."}
             </Text>
           )}
+          {ongoing && typeof order.remainingDistanceKm === "number" ? <Text style={styles.copy}>{order.remainingDistanceKm.toFixed(1)} km remaining</Text> : null}
           <Text style={styles.copy} numberOfLines={1}>
             {order.restaurantName} · {order.restaurantArea || "Food"}
           </Text>
@@ -140,10 +143,10 @@ export default function OrderTrackingScreen() {
                   {[order.deliveryPartner.vehicleType, order.deliveryPartner.vehicleNumber].filter(Boolean).join(" • ") || "Your delivery partner"}
                 </Text>
               </View>
-              {order.deliveryPartner.partnerRating ? (
+              {order.deliveryPartner.partnerRating && (order.deliveryPartner.partnerRatingCount ?? 0) > 0 ? (
                 <View style={styles.rating}>
                   <Icon name="star" size={13} color={colors.warning} />
-                  <Text style={styles.ratingText}>{order.deliveryPartner.partnerRating.toFixed(1)}</Text>
+                  <Text style={styles.ratingText}>{order.deliveryPartner.partnerRating.toFixed(1)}{order.deliveryPartner.partnerRatingCount ? ` (${order.deliveryPartner.partnerRatingCount})` : ""}</Text>
                 </View>
               ) : null}
             </View>

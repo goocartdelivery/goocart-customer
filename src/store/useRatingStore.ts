@@ -11,7 +11,7 @@ type RatingState = {
   ratings: OrderRating[];
   hasHydrated: boolean;
   hydrate: () => Promise<void>;
-  submitRating: (rating: OrderRating) => Promise<void>;
+  submitRating: (rating: OrderRating) => Promise<OrderRating>;
   ratingFor: (orderId: string) => OrderRating | undefined;
   clear: () => void;
 };
@@ -32,6 +32,7 @@ export const useRatingStore = create<RatingState>((set, get) => ({
     const ratings = [...get().ratings.filter((r) => r.orderId !== saved.orderId), saved];
     set({ ratings });
     await AsyncStorage.setItem(userStorageKey(STORAGE_BASE), JSON.stringify(ratings));
+    return saved;
   },
   ratingFor: (orderId) => get().ratings.find((r) => r.orderId === orderId),
   clear: () => {

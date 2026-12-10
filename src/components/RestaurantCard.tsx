@@ -60,7 +60,7 @@ export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFa
         </Text>
 
         <Text style={styles.meta} numberOfLines={1}>
-          {restaurant.distanceKm} km · {restaurant.area.split(",")[0]}
+          {restaurant.distanceKm == null ? "Distance unavailable" : `${restaurant.distanceKm.toFixed(1)} km`} · {restaurant.area.split(",")[0]}
           {restaurant.priceForOne ? ` · ₹${restaurant.priceForOne} for one` : ""}
         </Text>
 

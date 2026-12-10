@@ -83,10 +83,12 @@ export type Restaurant = {
   imageUrl: string | null;
   rating: number;
   ratingCount: number;
+  foodRating?: number;
+  foodRatingCount?: number;
   cuisines: string[];
   deliveryTimeMin: number;
   deliveryTimeMax: number;
-  distanceKm: number;
+  distanceKm: number | null;
   priceForOne?: number | null;
   priceForTwo?: number | null;
   vegOnly: boolean;
@@ -317,6 +319,7 @@ export type DeliveryPartnerSummary = {
   vehicleType?: string | null;
   vehicleNumber?: string | null;
   partnerRating?: number | null;
+  partnerRatingCount?: number;
 };
 
 export type FoodOrder = {
@@ -337,6 +340,8 @@ export type FoodOrder = {
   status: FoodOrderStatus;
   createdAt: string;
   estimatedDeliveryMinutes: number;
+  liveEtaMinutes?: number | null;
+  remainingDistanceKm?: number | null;
   statusHistory: OrderStatusEvent[];
   deliveryPartner?: DeliveryPartnerSummary | null;
   deliveryOtp: string | null;
@@ -383,6 +388,12 @@ export type OrderRating = {
   deliveryPartnerStars: number;
   comment?: string;
   createdAt: string;
+  restaurantAverage?: number;
+  restaurantRatingCount?: number;
+  foodAverage?: number;
+  foodRatingCount?: number;
+  partnerAverage?: number | null;
+  partnerRatingCount?: number;
 };
 
 // --- Recommendations --------------------------------------------------------

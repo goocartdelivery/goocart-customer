@@ -135,7 +135,7 @@ export default function OrderDetailsScreen() {
                     {[order.deliveryPartner.vehicleType, order.deliveryPartner.vehicleNumber].filter(Boolean).join(" • ") || "Your delivery partner"}
                   </Text>
                 </View>
-                {order.deliveryPartner.partnerRating ? (
+                {order.deliveryPartner.partnerRating && (order.deliveryPartner.partnerRatingCount ?? 0) > 0 ? (
                   <View style={styles.rating}>
                     <Icon name="star" size={13} color={colors.warning} />
                     <Text style={styles.ratingText}>{order.deliveryPartner.partnerRating.toFixed(1)}</Text>
@@ -245,7 +245,7 @@ export default function OrderDetailsScreen() {
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.xl, rowGap: spacing.md }}>
             <Info label="Order ID" value={order.orderNumber} />
             <Info label="Placed" value={new Date(order.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} />
-            <Info label="Est. delivery" value={order.estimatedDeliveryMinutes ? `${order.estimatedDeliveryMinutes} min` : "—"} />
+            <Info label="Est. delivery" value={`${order.liveEtaMinutes ?? order.estimatedDeliveryMinutes} min`} />
             {order.couponCode ? <Info label="Coupon" value={order.couponCode} /> : null}
           </View>
           {cancelled && cancelledAt ? (

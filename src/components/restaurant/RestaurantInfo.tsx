@@ -34,6 +34,13 @@ export function RestaurantInfo({ restaurant }: { restaurant: Restaurant }) {
           <Text style={styles.statValue}>{restaurant.rating.toFixed(1)}</Text>
           <Text style={styles.statMeta}>({restaurant.ratingCount})</Text>
         </View>
+        {restaurant.foodRatingCount ? (
+          <View style={styles.statChip}>
+            <Icon name="star" size={14} color={colors.warning} />
+            <Text style={styles.statValue}>{restaurant.foodRating?.toFixed(1) ?? "—"}</Text>
+            <Text style={styles.statMeta}>food</Text>
+          </View>
+        ) : null}
         <View style={styles.statChip}>
           <Icon name="time" size={14} color={colors.primary} />
           <Text style={styles.statValue}>
@@ -43,7 +50,7 @@ export function RestaurantInfo({ restaurant }: { restaurant: Restaurant }) {
         </View>
         <View style={styles.statChip}>
           <Icon name="bike" size={14} color={colors.primary} />
-          <Text style={styles.statValue}>{restaurant.distanceKm}</Text>
+          <Text style={styles.statValue}>{restaurant.distanceKm == null ? "—" : restaurant.distanceKm.toFixed(1)}</Text>
           <Text style={styles.statMeta}>km</Text>
         </View>
       </View>
