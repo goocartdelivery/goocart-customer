@@ -305,6 +305,7 @@ function FoodContent({
   onLoadingChange?: (loading: boolean) => void;
 }) {
   const config = serviceConfig("FOOD");
+  const customerLocation = useLocationStore((s) => s.selected);
   const [vegOnly, setVegOnly] = useState(false);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
@@ -349,7 +350,7 @@ function FoodContent({
     return () => {
       cancelled = true;
     };
-  }, [refreshTick, onLoadingChange]);
+  }, [refreshTick, onLoadingChange, customerLocation?.latitude, customerLocation?.longitude]);
 
   // Real + mock data, restricted to the selected subcategory (Biryani/Pizza/
   // Burger/...). null selectedCategory means "All Food" (no subcategory filter).

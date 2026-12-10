@@ -1,5 +1,14 @@
 import { apiGet } from "@/services/apiClient";
+import { useLocationStore } from "@/store/useLocationStore";
 import { FoodItem, MenuCategory, Restaurant } from "@/types";
+
+type CustomerCoordinates = { latitude: number; longitude: number };
+
+function locationParams(location?: CustomerCoordinates) {
+  const selected = location ?? useLocationStore.getState().selected;
+  if (!selected || selected.latitude == null || selected.longitude == null) return {};
+  return { latitude: selected.latitude, longitude: selected.longitude };
+}
 
 export type RestaurantFilter = {
   search?: string;
@@ -37,7 +46,7 @@ export type Dish = {
 // runtime, so vendor edits take effect without an app release.
 export interface RestaurantServiceInterface {
   listRestaurants(filter?: RestaurantFilter): Promise<Restaurant[]>;
-  getRestaurantWithMenu(id: string): Promise<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] } | null>;
+  getRestaurantWithMenu(id: string, location?: CustomerCoordinates): Promise<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] } | null>;
   searchFood(query: string): Promise<SearchResult>;
   dishesByCategory(keywords: string[]): Promise<Dish[]>;
 }
@@ -51,13 +60,17 @@ class ApiRestaurantService implements RestaurantServiceInterface {
       vegOnly: filter.vegOnly ? "true" : undefined,
       withOffers: filter.withOffers ? "true" : undefined,
       cuisine: filter.cuisine,
+      ...locationParams(),
     });
     return data.restaurants;
   }
 
-  async getRestaurantWithMenu(id: string) {
+  async getRestaurantWithMenu(id: string, location?: CustomerCoordinates) {
     try {
-      const data = await apiGet<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] }>(`/api/v1/catalog/restaurants/${id}`);
+      const data = await apiGet<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] }>(
+        `/api/v1/catalog/restaurants/${id}`,
+        locationParams(location),
+      );
       return data;
     } catch (error) {
       if (error instanceof Error && "code" in error && (error as { code: string }).code === "RESTAURANT_NOT_FOUND") return null;
@@ -66,7 +79,7 @@ class ApiRestaurantService implements RestaurantServiceInterface {
   }
 
   async searchFood(query: string): Promise<SearchResult> {
-    return apiGet<SearchResult>("/api/v1/catalog/search", { q: query });
+    return apiGet<SearchResult>("/api/v1/catalog/search", { q: query, ...locationParams() });
   }
 
   async dishesByCategory(keywords: string[]): Promise<Dish[]> {

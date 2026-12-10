@@ -17,6 +17,7 @@ import { FindingPartnerCard } from "@/orders/FindingPartnerCard";
 import { colors, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
 import { useOrderStore } from "@/store/useOrderStore";
+import { distanceKm as calculateDistanceKm } from "@/constants/serviceArea";
 
 export default function OrderTrackingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -76,7 +77,11 @@ export default function OrderTrackingScreen() {
   const showMap = ongoing && ["DELIVERY_PARTNER_ASSIGNED", "PICKED_UP", "ON_THE_WAY", "ARRIVED"].includes(order.status);
   const showOtp = showMap && order.deliveryOtp;
   const minutesElapsed = Math.floor((now - new Date(order.createdAt).getTime()) / 60000);
-  const etaRemaining = Math.max(1, order.estimatedDeliveryMinutes - minutesElapsed);
+  const isOnDeliveryRoute = order.status === "PICKED_UP" || order.status === "ON_THE_WAY";
+  const dropLocation = order.deliveryAddress;
+  const etaRemaining = isOnDeliveryRoute && riderPosition && typeof dropLocation?.latitude === "number" && typeof dropLocation.longitude === "number"
+    ? Math.max(1, Math.ceil((calculateDistanceKm(riderPosition, { latitude: dropLocation.latitude, longitude: dropLocation.longitude }) * 1.25 / 22) * 60))
+    : Math.max(1, order.estimatedDeliveryMinutes - minutesElapsed);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
