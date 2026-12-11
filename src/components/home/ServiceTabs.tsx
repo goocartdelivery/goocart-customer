@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, ScrollView, StyleSheet, Text, Pressable, View } from "react-native";
+import { router } from "expo-router";
 import { Image } from "expo-image";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useBackendServicesStore } from "@/store/useBackendServicesStore";
@@ -168,7 +169,12 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
         return (
           <Pressable
             key={s.type}
-            onPress={() => setActive(s.type)}
+            onPress={() => {
+              setActive(s.type);
+              if (s.type === "BIKE_TAXI" || s.type === "PARCEL") {
+                router.push({ pathname: "/service/[type]", params: { type: s.type } });
+              }
+            }}
             onLayout={onLayoutTab(s.type)}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}

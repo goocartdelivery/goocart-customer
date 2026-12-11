@@ -386,7 +386,7 @@ export type OrderRating = {
 // Shape mirrors GET /api/v1/customer/recommendations. The DTO is deliberately
 // flat so a single card component can render both food and store items.
 
-export type RecCategory = "food" | "grocery" | "vegetables" | "mart";
+export type RecCategory = "food" | "grocery" | "vegetables" | "mart" | "meat";
 
 export type RecommendationItem = {
   id: string;
