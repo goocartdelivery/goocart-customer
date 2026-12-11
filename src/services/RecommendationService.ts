@@ -9,6 +9,7 @@ export function serviceToRecCategory(service: ServiceType | string): RecCategory
   if (key === "GROCERY") return "grocery";
   if (key === "VEGETABLES") return "vegetables";
   if (key === "MART") return "mart";
+  if (key === "MEAT") return "meat";
   return "food";
 }
 

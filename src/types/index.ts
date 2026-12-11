@@ -198,7 +198,7 @@ export type Coupon = {
 
 // --- Home banners -----------------------------------------------------
 
-export type BannerDealType = "NONE" | "PERCENT_OFF" | "FLAT_OFF" | "FREE_DELIVERY" | "BUY_X_GET_Y";
+export type BannerDealType = "NONE" | "PERCENT_OFF" | "FLAT_OFF" | "FIXED_PRICE" | "FREE_DELIVERY" | "BUY_X_GET_Y";
 
 export type Banner = {
   id: string;
@@ -400,7 +400,7 @@ export type OrderRating = {
 // Shape mirrors GET /api/v1/customer/recommendations. The DTO is deliberately
 // flat so a single card component can render both food and store items.
 
-export type RecCategory = "food" | "grocery" | "vegetables" | "mart";
+export type RecCategory = "food" | "grocery" | "vegetables" | "mart" | "meat";
 
 export type RecommendationItem = {
   id: string;
