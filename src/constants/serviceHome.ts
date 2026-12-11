@@ -1,6 +1,5 @@
 import { ImageSourcePropType } from "react-native";
 import { ServiceType } from "@/types";
-import { FOOD_CATEGORIES } from "@/constants/foodCategories";
 
 // One configuration per service drives the WHOLE homepage. The same
 // components consume `serviceConfig(active)` and render different
@@ -49,27 +48,9 @@ export type ServiceConfig = {
   brands: ServiceBrand[];
 };
 
-// Food categories reuse the app's existing curated Unsplash imagery.
-function foodCategories(): HomeCategory[] {
-  return HOME_RAW_CATEGORIES.food.map((c) => ({
-    ...c,
-    imageUrl: FOOD_CATEGORIES.find((fc) => fc.id === c.key)?.imageUrl,
-  }));
-}
-
 export const HOME_RAW_CATEGORIES: Record<"food" | "grocery" | "vegetables" | "mart" | "medicine", HomeCategory[]> = {
-  food: [
-    { key: "biryani", label: "Biryani", keywords: ["biryani", "rice", "mandi", "dum"] },
-    { key: "pizza", label: "Pizza", keywords: ["pizza", "garlic bread"] },
-    { key: "burger", label: "Burger", keywords: ["burger", "fries", "combo"] },
-    { key: "dosa", label: "South Indian", keywords: ["dosa", "idly", "vada", "masala"] },
-    { key: "chicken", label: "Chicken", keywords: ["chicken", "tikka", "fried chicken"] },
-    { key: "meals", label: "Meals", keywords: ["meal", "thali", "curry", "roti"] },
-    { key: "chinese", label: "Chinese", keywords: ["noodles", "manchurian", "chinese", "schezwan"] },
-    { key: "desserts", label: "Desserts", keywords: ["cake", "dessert", "ice cream", "brownie"] },
-    { key: "juices", label: "Juices", keywords: ["juice", "mocktail", "shake"] },
-    { key: "rolls", label: "Rolls", keywords: ["wrap", "roll", "shawarma", "kebab"] },
-  ],
+  // Cuisine filters are derived from the live restaurant catalog.
+  food: [],
   grocery: [
     { key: "dairy", label: "Dairy & Milk", emoji: "🥛", accent: "#E8F7ED", image: require("../../assets/images/dairy&milk.webp"), keywords: ["milk", "curd", "butter", "paneer", "cheese", "yogurt", "ghee"] },
     { key: "fruits", label: "Fruits", emoji: "🍎", accent: "#FFF0E8", image: require("../../assets/images/fruits.webp"), keywords: ["apple", "banana", "mango", "orange", "grape", "papaya", "watermelon"] },
@@ -123,51 +104,6 @@ export const HOME_RAW_CATEGORIES: Record<"food" | "grocery" | "vegetables" | "ma
   ],
 };
 
-export const HOME_BRANDS: Record<ServiceType, ServiceBrand[]> = {
-  FOOD: [
-    { name: "McDonald's", emoji: "🍔", color: "#FFC72C", image: require("../../assets/images/macd.jpg") },
-    { name: "KFC", emoji: "🍗", color: "#E4002B", image: require("../../assets/images/kfc.png") },
-    { name: "Domino's", emoji: "🍕", color: "#E31837", image: require("../../assets/images/dominos.webp") },
-    { name: "Starbucks", emoji: "☕", color: "#00704A", image: require("../../assets/images/starbuks.webp") },
-    { name: "Pizza Hut", emoji: "🍕", color: "#E31837", image: require("../../assets/images/pizzahuts.webp") },
-    { name: "Haldiram's", emoji: "🥟", color: "#C8102E", image: require("../../assets/images/haldiraam.webp") },
-  ],
-  GROCERY: [
-    { name: "Amul", emoji: "🥛", color: "#1D4ED8" },
-    { name: "Nestlé", emoji: "🍫", color: "#B45309" },
-    { name: "Britannia", emoji: "🍪", color: "#BE185D" },
-    { name: "Tata", emoji: "🧉", color: "#0F766E" },
-    { name: "Fortune", emoji: "🫗", color: "#A16207" },
-    { name: "Aashirvaad", emoji: "🌾", color: "#B91C1C" },
-    { name: "Surf Excel", emoji: "🧺", color: "#1D4ED8" },
-    { name: "Dove", emoji: "🧴", color: "#047857" },
-  ],
-  VEGETABLES: [
-    { name: "Local Farms", emoji: "🧑‍🌾", color: "#15803D" },
-    { name: "Organic Valley", emoji: "🌱", color: "#4D7C0F" },
-    { name: "Farm Fresh", emoji: "🥬", color: "#16A34A" },
-    { name: "Green Basket", emoji: "🧺", color: "#047857" },
-  ],
-  MART: [
-    { name: "Colgate", emoji: "🪥", color: "#DC2626" },
-    { name: "Tide", emoji: "🧺", color: "#2563EB" },
-    { name: "Vim", emoji: "🧽", color: "#16A34A" },
-    { name: "Real", emoji: "🧃", color: "#EA580C" },
-    { name: "Bru", emoji: "☕", color: "#7C3AED" },
-    { name: "Pampers", emoji: "🍼", color: "#F59E0B" },
-  ],
-  MEDICINE: [
-    { name: "Crocin", emoji: "💊", color: "#0E9F6E" },
-    { name: "Dettol", emoji: "🧴", color: "#2563EB" },
-    { name: "Vicks", emoji: "🤧", color: "#7C3AED" },
-    { name: "Savlon", emoji: "🧼", color: "#DC2626" },
-    { name: "One Touch", emoji: "🩸", color: "#EA580C" },
-    { name: "Accu-Chek", emoji: "📟", color: "#16A34A" },
-  ],
-  BIKE_TAXI: [],
-  PARCEL: [],
-};
-
 export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
   FOOD: {
     type: "FOOD",
@@ -191,8 +127,8 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
       emoji: "🍔",
     },
     searchPlaceholder: "Search for 'Pizza', 'Burger', 'Biryani'...",
-    categories: foodCategories(),
-    brands: HOME_BRANDS.FOOD,
+    categories: HOME_RAW_CATEGORIES.food,
+    brands: [],
   },
   GROCERY: {
     type: "GROCERY",
@@ -217,7 +153,7 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
     },
     searchPlaceholder: "Search for Milk, Rice, Atta, Oil...",
     categories: HOME_RAW_CATEGORIES.grocery,
-    brands: HOME_BRANDS.GROCERY,
+    brands: [],
   },
   VEGETABLES: {
     type: "VEGETABLES",
@@ -242,7 +178,7 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
     },
     searchPlaceholder: "Search for Tomato, Potato, Onion...",
     categories: HOME_RAW_CATEGORIES.vegetables,
-    brands: HOME_BRANDS.VEGETABLES,
+    brands: [],
   },
   MART: {
     type: "MART",
@@ -267,7 +203,7 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
     },
     searchPlaceholder: "Search for Bread, Soap, Detergent...",
     categories: HOME_RAW_CATEGORIES.mart,
-    brands: HOME_BRANDS.MART,
+    brands: [],
   },
   MEDICINE: {
     type: "MEDICINE",
@@ -291,7 +227,31 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
     },
     searchPlaceholder: "Search for Calpol, Dolo, ORS...",
     categories: HOME_RAW_CATEGORIES.medicine,
-    brands: HOME_BRANDS.MEDICINE,
+    brands: [],
+  },
+  MEAT: {
+    type: "MEAT",
+    kind: "products",
+    tabLabel: "Meat",
+    theme: {
+      primary: "#B42318",
+      primaryMuted: "#FEE4E2",
+      onPrimary: "#FFFFFF",
+      gradient: ["#D92D20", "#B42318"],
+      gradientDeep: "#912018",
+      accent: "#F97066",
+      accentSoft: "#FECDCA",
+    },
+    hero: {
+      kicker: "FRESH, QUALITY CUTS",
+      title: "Fresh meat, delivered.",
+      subtitle: "Browse the latest meat and poultry selection from nearby vendors.",
+      ctaLabel: "Shop meat",
+      emoji: "🥩",
+    },
+    searchPlaceholder: "Search for chicken, mutton, fish...",
+    categories: [],
+    brands: [],
   },
   BIKE_TAXI: {
     type: "BIKE_TAXI",

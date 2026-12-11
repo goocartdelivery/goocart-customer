@@ -1,7 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
-import { Platform } from "react-native";
-import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
-import { colors, radius, spacing } from "@/theme";
+import { RideMapPreview } from "@/components/RideMapPreview";
 
 type Props = {
   restaurant: { latitude: number; longitude: number; name: string };
@@ -11,38 +8,15 @@ type Props = {
   height?: number;
 };
 
-// Native implementation (Android/iOS via Expo Go). react-native-maps has no
-// web target, so TrackingMap.web.tsx provides the web fallback — Metro picks
-// whichever file matches the bundling platform automatically.
-//
-// The rider marker only ever reflects a real GPS fix relayed over the
-// realtime channel from the delivery partner's device (see
-// server/src/routes/partner.ts POST /location and useOrderTracking.ts on the
-// customer side) — nothing here interpolates or simulates movement.
+// OSM/Leaflet on web and native. Partner location is supplied only from real
+// GPS fixes received from the backend; the map does not simulate movement.
 export function TrackingMap({ restaurant, destination, rider, height = 220 }: Props) {
-  return (
-    <View style={[styles.wrap, { height }]}>
-      <MapView
-        style={styles.map}
-        provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-        initialRegion={{ latitude: restaurant.latitude, longitude: restaurant.longitude, latitudeDelta: 0.05, longitudeDelta: 0.05 }}
-      >
-        <Marker coordinate={restaurant} title={restaurant.name} pinColor={colors.primary} />
-        <Marker coordinate={destination} title="You" pinColor={colors.success} />
-        {rider ? <Marker coordinate={rider} title={rider.name} pinColor={colors.dark} /> : null}
-      </MapView>
-      {!rider ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>WAITING FOR LIVE LOCATION</Text>
-        </View>
-      ) : null}
-    </View>
-  );
+  return <RideMapPreview
+    pickup={{ latitude: restaurant.latitude, longitude: restaurant.longitude, address: restaurant.name }}
+    drop={{ latitude: destination.latitude, longitude: destination.longitude, address: "Customer" }}
+    partner={rider}
+    pickupLabel="Restaurant"
+    dropLabel="Customer"
+    height={height}
+  />;
 }
-
-const styles = StyleSheet.create({
-  wrap: { height: 220, borderRadius: radius.lg, overflow: "hidden", borderWidth: 1, borderColor: colors.border },
-  map: { flex: 1 },
-  badge: { position: "absolute", top: spacing.sm, left: spacing.sm, backgroundColor: colors.dark, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm },
-  badgeText: { color: colors.white, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
-});

@@ -25,12 +25,13 @@ export type StoreProductRef = {
 // Backend `Product.service` is title-cased ("Grocery"); the frontend ServiceType
 // is upper-cased ("GROCERY"). Normalise once so a line never depends on the
 // source casing of the product feed.
-export function normalizeStoreService(service: string): "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "OTHER" {
+export function normalizeStoreService(service: string): "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT" | "OTHER" {
   const key = service.trim().toUpperCase();
   if (key === "GROCERY" || key === "GRO") return "GROCERY";
   if (key === "VEGETABLES" || key === "VEGETABLE" || key === "VEG") return "VEGETABLES";
   if (key === "MART") return "MART";
   if (key === "MEDICINE" || key === "MED") return "MEDICINE";
+  if (key === "MEAT") return "MEAT";
   return "OTHER";
 }
 

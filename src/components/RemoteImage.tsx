@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, Text, View, ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { colors, typography } from "@/theme";
+import { mediaUrl } from "@/services/mediaUrl";
 
 type Props = {
   uri: string | null | undefined;
@@ -14,7 +15,8 @@ type Props = {
 // degrades to a branded initial rather than a broken-image icon.
 export function RemoteImage({ uri, fallbackLabel, style, contentFit = "cover" }: Props) {
   const [failed, setFailed] = useState(false);
-  const showFallback = !uri || failed;
+  const resolvedUri = mediaUrl(uri);
+  const showFallback = !resolvedUri || failed;
 
   return (
     <View style={[styles.wrap, style]}>
@@ -24,7 +26,7 @@ export function RemoteImage({ uri, fallbackLabel, style, contentFit = "cover" }:
         </View>
       ) : (
         <Image
-          source={{ uri }}
+          source={{ uri: resolvedUri }}
           style={StyleSheet.absoluteFill}
           contentFit={contentFit}
           transition={220}

@@ -16,9 +16,9 @@ import { serviceConfig } from "@/constants/serviceHome";
 import { filterSearchByCategory } from "@/utils/foodFilter";
 import { ServiceType } from "@/types";
 import { SearchResult } from "@/services/RestaurantService";
+import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { useLocationStore } from "@/store/useLocationStore";
 
-const TRENDING = ["Chicken Biryani", "Pizza", "Milk", "Ice Cream"];
 const EMPTY_RESULTS: SearchResult = { restaurants: [], items: [] };
 
 export default function SearchScreen() {
@@ -29,13 +29,25 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [foodCategories, setFoodCategories] = useState<ServiceProductCategory[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    serviceOrderService.productCategories("FOOD")
+      .then((rows) => { if (!cancelled) setFoodCategories(rows); })
+      .catch(() => { if (!cancelled) setFoodCategories([]); });
+    return () => { cancelled = true; };
+  }, []);
 
   // Resolve the selected subcategory (Biryani/Pizza/Burger/...) so search stays
   // scoped within it. "All Food" (no category param) applies no filter.
-  const selectedCategory = useMemo(
-    () => (category ? serviceConfig("FOOD").categories.find((c) => c.key === category) ?? null : null),
-    [category],
-  );
+  const selectedCategory = useMemo(() => {
+    if (!category) return null;
+    const row = foodCategories.find((candidate) => candidate.key === category);
+    return row
+      ? { key: row.key, label: row.label, imageUrl: row.imageUrl || undefined, keywords: [row.key, row.label] }
+      : { key: category, label: category, keywords: [category] };
+  }, [category, foodCategories]);
 
   useEffect(() => {
     let cancelled = false;
@@ -180,21 +192,6 @@ export default function SearchScreen() {
             ) : (
               <Text style={styles.emptyRecent}>No recent search items</Text>
             )}
-          </View>
-          <Text style={[typography.h3, { marginTop: spacing.xl }]}>Trending</Text>
-          <View style={styles.chipRow}>
-            {TRENDING.map((term) => (
-              <Pressable
-                key={term}
-                style={styles.chip}
-                onPress={() => {
-                  void rememberSearch(term);
-                  setQuery(term);
-                }}
-              >
-                <Text style={typography.captionStrong}>{term}</Text>
-              </Pressable>
-            ))}
           </View>
         </ScrollView>
       ) : (

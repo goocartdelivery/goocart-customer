@@ -1,4 +1,4 @@
-export type ServiceType = "FOOD" | "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "BIKE_TAXI" | "PARCEL";
+export type ServiceType = "FOOD" | "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT" | "BIKE_TAXI" | "PARCEL";
 
 export type Address = {
   id: string;
@@ -90,9 +90,8 @@ export type Restaurant = {
   priceForOne?: number | null;
   priceForTwo?: number | null;
   vegOnly: boolean;
-  // Restaurant-level dietary tag ("veg" | "non-veg"). Real backend data has no
-  // foodType field, so it's derived from vegOnly when normalizing; mock
-  // fallback data carries it explicitly. Used for the All/Veg/Non-Veg filter.
+  // Restaurant-level dietary tag ("veg" | "non-veg"). The customer API's
+  // vegOnly field is normalized to this value for the Veg filter.
   foodType?: "veg" | "non-veg";
   offers: RestaurantOffer[];
   isOpen: boolean;
@@ -139,7 +138,7 @@ export type CartDomain = "FOOD" | "STORE";
 export type StoreCartLineItem = {
   lineId: string;
   productId: string;
-  service: "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE";
+  service: "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT";
   name: string;
   imageUrl?: string | null;
   quantity: number;
@@ -171,12 +170,10 @@ export type Coupon = {
   value: number;
   minOrder: number;
   maxDiscount?: number | null;
-  // Optional dietary scoping for offer banners ("veg" | "non-veg"). Real
-  // backend coupons carry no foodType (they apply platform-wide) so they always
-  // show; mock offers use it to honour the existing veg filter when active.
+  // Optional dietary scoping for offer banners ("veg" | "non-veg"). Coupons
+  // without foodType are platform-wide.
   foodType?: "veg" | "non-veg";
-  // Optional banner image for the "Offers for You" cards. Backend coupons are
-  // text-only; mock offers include a food image.
+  // Optional banner image for the "Offers for You" cards.
   imageUrl?: string | null;
   targetRestaurantIds: string[];
   targetRestaurantNames: string[];

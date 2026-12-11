@@ -1,23 +1,26 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { HomeCategory } from "@/constants/serviceHome";
 import { colors, radius, spacing, typography } from "@/theme";
+import { RemoteImage } from "@/components/RemoteImage";
 
 type Props = {
   categories: HomeCategory[];
   loading: boolean;
   onSelectCategory?: (c: HomeCategory) => void;
+  selectedKey?: string | null;
 };
 
-const COLS = 3;
 const GUTTER = spacing.sm;
 const H_PAD = spacing.lg;
 const TARGET_HEIGHT = 84;
+const TARGET_CARD_WIDTH = 168;
 
-export function GroceryCategoryGrid({ categories, loading, onSelectCategory }: Props) {
+export function GroceryCategoryGrid({ categories, loading, onSelectCategory, selectedKey }: Props) {
   const { width } = useWindowDimensions();
-  const usable = Math.min(width, 560) - H_PAD * 2;
-  const cardWidth = Math.floor((usable - GUTTER * (COLS - 1)) / COLS);
+  const usable = Math.max(0, width - H_PAD * 2);
+  const cols = Math.max(2, Math.floor((usable + GUTTER) / (TARGET_CARD_WIDTH + GUTTER)));
+  const cardWidth = Math.floor((usable - GUTTER * (cols - 1)) / cols);
 
   if (loading) {
     const items = Array.from({ length: 9 });
@@ -52,11 +55,14 @@ export function GroceryCategoryGrid({ categories, loading, onSelectCategory }: P
               style={({ pressed }) => [
                 styles.card,
                 { width: cardWidth, height: TARGET_HEIGHT, backgroundColor: bg, marginBottom: GUTTER },
+                selectedKey === c.key && styles.selected,
                 pressed && styles.pressed,
               ]}
             >
               <View style={styles.iconWrap}>
-                {c.image ? (
+                {c.imageUrl ? (
+                  <RemoteImage uri={c.imageUrl} fallbackLabel={c.label} style={styles.catImage} />
+                ) : c.image ? (
                   <Image source={c.image} style={styles.catImage} resizeMode="contain" />
                 ) : (
                   <Text style={styles.emoji}>{c.emoji ?? "🛒"}</Text>
@@ -96,6 +102,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+  selected: { borderColor: colors.primary, borderWidth: 2 },
   iconWrap: {
     width: 44,
     height: 44,

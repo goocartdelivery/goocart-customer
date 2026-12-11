@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
 export type LeafletMapCanvasHandle = {
   setView: (latitude: number, longitude: number, zoom?: number) => void;
+  updateMarker: (key: string, latitude: number, longitude: number) => void;
 };
 
 type Props = {
@@ -21,6 +22,10 @@ export const LeafletMapCanvas = forwardRef<LeafletMapCanvasHandle, Props>(functi
       // Single call — a delayed retry re-fired moveend and caused geocode blinks.
       const win = iframeRef.current?.contentWindow as (Window & { setMapView?: (a: number, b: number, c: number) => void }) | null;
       win?.setMapView?.(latitude, longitude, zoom);
+    },
+    updateMarker: (key, latitude, longitude) => {
+      const win = iframeRef.current?.contentWindow as (Window & { updateTrackingMarker?: (k: string, a: number, b: number) => void }) | null;
+      win?.updateTrackingMarker?.(key, latitude, longitude);
     },
   }));
 

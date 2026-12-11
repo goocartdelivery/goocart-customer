@@ -1,18 +1,46 @@
-import { FoodCategory } from "@/types";
+import type { Restaurant } from "@/types";
+import type { HomeCategory } from "@/constants/serviceHome";
+import type { ServiceProductCategory } from "@/services/ServiceOrderService";
 
-// Unsplash-hosted category imagery (free for commercial use, no attribution
-// required). Small crops keep the "What's on your mind?" row light to load.
-const img = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=220&h=220&q=65`;
+/** Build food filters only from cuisines present in the live restaurant feed. */
+export function foodCategoriesFromRestaurants(restaurants: Restaurant[], configured: ServiceProductCategory[] = []): HomeCategory[] {
+  if (configured.length) {
+    const categories = new Map<string, HomeCategory>();
+    for (const category of configured) {
+      categories.set(category.label.trim().toLowerCase(), {
+        key: category.key,
+        label: category.label,
+        imageUrl: category.imageUrl || undefined,
+        keywords: [category.key, category.label],
+      });
+    }
+    for (const restaurant of restaurants) {
+      for (const cuisine of restaurant.cuisines ?? []) {
+        const label = cuisine.trim();
+        const key = label.toLowerCase();
+        if (!label || categories.has(key)) continue;
+        categories.set(key, { key: label, label, imageUrl: restaurant.imageUrl || undefined, keywords: [label] });
+      }
+    }
+    const saved = configured.map((category) => categories.get(category.label.trim().toLowerCase())!).filter(Boolean);
+    const savedLabels = new Set(saved.map((category) => category.label.trim().toLowerCase()));
+    const live = [...categories.values()].filter((category) => !savedLabels.has(category.label.trim().toLowerCase())).sort((a, b) => a.label.localeCompare(b.label));
+    return [...saved, ...live];
+  }
 
-export const FOOD_CATEGORIES: FoodCategory[] = [
-  { id: "biryani", name: "Biryani", imageUrl: img("1563379091339-03b21ab4a4f8") },
-  { id: "pizza", name: "Pizza", imageUrl: img("1513104890138-7c749659a591") },
-  { id: "burger", name: "Burger", imageUrl: img("1568901346375-23c9450c58cd") },
-  { id: "dosa", name: "Dosa", imageUrl: img("1630383249896-424e482df921") },
-  { id: "chicken", name: "Chicken", imageUrl: img("1567188040759-fb8a883dc6d8") },
-  { id: "meals", name: "Meals", imageUrl: img("1585937421612-70a008356fbe") },
-  { id: "chinese", name: "Chinese", imageUrl: img("1585032226651-759b368d7246") },
-  { id: "desserts", name: "Desserts", imageUrl: img("1551024506-0bccd828d307") },
-  { id: "juices", name: "Juices", imageUrl: img("1546173159-315724a31696") },
-  { id: "south_indian", name: "South Indian", imageUrl: img("1589301760014-d929f3979dbc") },
-];
+  const categories = new Map<string, HomeCategory>();
+  for (const restaurant of restaurants) {
+    for (const cuisine of restaurant.cuisines ?? []) {
+      const label = cuisine.trim();
+      const key = label.toLowerCase();
+      if (!label || categories.has(key)) continue;
+      categories.set(key, {
+        key: label,
+        label,
+        imageUrl: restaurant.imageUrl || undefined,
+        keywords: [label],
+      });
+    }
+  }
+  return [...categories.values()].sort((a, b) => a.label.localeCompare(b.label));
+}

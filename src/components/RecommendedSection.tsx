@@ -163,7 +163,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
   const accent = item.category === "food" ? colors.primary : item.category === "grocery" || item.category === "vegetables" ? colors.success : colors.dark;
 
   return (
-    <Pressable style={styles.card} accessibilityRole="button">
+    <View style={styles.card}>
       <View>
         <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.cardImage} contentFit="cover" />
         {item.discountPercent > 0 ? (
@@ -222,7 +222,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
           )}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 

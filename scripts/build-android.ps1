@@ -10,7 +10,7 @@ param(
   [switch]$VerifyOnly,
   [switch]$AllowDebugSigning,
 
-  [string]$ApiUrl = "https://api.yetrixtechnologies.com"
+  [string]$ApiUrl = "https://api.goocartindia.com"
 )
 
 Set-StrictMode -Version Latest

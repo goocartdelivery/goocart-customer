@@ -47,7 +47,7 @@ type NamePreset = "Home" | "Work" | "Other";
 
 const FALLBACK = SERVICE_AREA_CENTER;
 const SETTLE_MS = 700;
-const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_DEBOUNCE_MS = 500;
 /** ~25m — ignore tiny map jitter / WebView resize noise. */
 const COORD_EPS = 0.00025;
 /** Keep showing the previous address while coords stay within ~80m. */
@@ -74,6 +74,8 @@ export function LeafletMapPicker({
   const searchInputRef = useRef<TextInput>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchSequence = useRef(0);
+  const searchAbort = useRef<AbortController | null>(null);
   const requestSeq = useRef(0);
   const mountedRef = useRef(true);
   const centerRef = useRef(initialLocation ?? FALLBACK);
@@ -102,6 +104,8 @@ export function LeafletMapPicker({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      searchSequence.current += 1;
+      searchAbort.current?.abort();
       if (settleTimer.current) clearTimeout(settleTimer.current);
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
@@ -196,27 +200,47 @@ export function LeafletMapPicker({
 
   const onSearchChange = (text: string) => {
     setQuery(text);
+    setError("");
+    setResults([]);
+    setSearching(false);
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchSequence.current += 1;
+    const sequence = searchSequence.current;
+    searchAbort.current?.abort();
+    searchAbort.current = null;
     if (text.trim().length < 3) {
       setResults([]);
       setSearching(false);
       return;
     }
     searchTimer.current = setTimeout(() => {
+      const controller = new AbortController();
+      searchAbort.current = controller;
       setSearching(true);
-      // OSM Nominatim — every hit includes lat/lng so tapping can fly the map.
-      void searchPlacesOsm(text, SERVICE_AREA_CENTER)
+      // Photon/OSM returns coordinates and biases results around the map pin.
+      void searchPlacesOsm(text, centerRef.current, controller.signal)
         .then((rows) => {
-          if (mountedRef.current) setResults(rows);
+          if (mountedRef.current && sequence === searchSequence.current) setResults(rows);
+        })
+        .catch(() => {
+          if (mountedRef.current && sequence === searchSequence.current && !controller.signal.aborted) {
+            setResults([]);
+            setError("Place search is unavailable right now. Please try again shortly.");
+          }
         })
         .finally(() => {
-          if (mountedRef.current) setSearching(false);
+          if (mountedRef.current && sequence === searchSequence.current) setSearching(false);
         });
     }, SEARCH_DEBOUNCE_MS);
   };
 
   const pickResult = async (result: PlaceSuggestion) => {
     Keyboard.dismiss();
+    searchSequence.current += 1;
+    searchAbort.current?.abort();
+    searchAbort.current = null;
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearching(false);
     setResolvingResult(true);
     setError("");
     try {
@@ -359,20 +383,23 @@ export function LeafletMapPicker({
           </View>
 
           {results.length > 0 ? (
-            <View style={styles.resultsList}>
-              {results.map((result, index) => (
-                <Pressable
-                  key={result.placeId ?? `${result.latitude}-${result.longitude}-${index}`}
-                  style={styles.resultRow}
-                  onPress={() => void pickResult(result)}
-                  disabled={resolvingResult}
-                >
-                  <Icon name="location" size={15} color={colors.muted} />
-                  <Text style={styles.resultText} numberOfLines={2}>
-                    {result.label}
-                  </Text>
-                </Pressable>
-              ))}
+            <View style={styles.resultsWrap}>
+              <View style={styles.resultsList}>
+                {results.map((result, index) => (
+                  <Pressable
+                    key={result.placeId ?? `${result.latitude}-${result.longitude}-${index}`}
+                    style={styles.resultRow}
+                    onPress={() => void pickResult(result)}
+                    disabled={resolvingResult}
+                  >
+                    <Icon name="location" size={15} color={colors.muted} />
+                    <Text style={styles.resultText} numberOfLines={2}>
+                      {result.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.attribution}>Place search: OpenStreetMap data via Photon</Text>
             </View>
           ) : null}
 
@@ -499,6 +526,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     maxHeight: 220,
   },
+  resultsWrap: { gap: 4 },
+  attribution: { ...typography.caption, fontSize: 9, color: colors.muted, textAlign: "right", paddingHorizontal: spacing.xs },
   resultRow: {
     flexDirection: "row",
     alignItems: "flex-start",

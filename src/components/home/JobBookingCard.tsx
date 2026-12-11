@@ -10,6 +10,7 @@ import { serviceOrderService, FarePreview, ServicePricing, getActiveJobOrder, Se
 import { useAuthStore } from "@/store/useAuthStore";
 import { useRideBookingStore, RideLocation } from "@/store/useRideBookingStore";
 import { useAddressStore } from "@/store/useAddressStore";
+import { useLocationStore } from "@/store/useLocationStore";
 import { colors, radius, spacing, typography } from "@/theme";
 
 let pricingCache: ServicePricing | null = null;
@@ -40,7 +41,9 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const setPickup = useRideBookingStore((s) => s.setPickup);
   const setDrop = useRideBookingStore((s) => s.setDrop);
   const addresses = useAddressStore((s) => s.addresses);
+  const selectedLocation = useLocationStore((s) => s.selected);
   const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
 
   const [pricing, setPricing] = useState<ServicePricing | null>(null);
   const [packageType, setPackageType] = useState("Small package");
@@ -57,17 +60,33 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const previewIsCurrent = preview !== null && previewFor === tripKey && Boolean(preview.distanceKm);
 
   useEffect(() => {
+    if (pickup || !selectedLocation || selectedLocation.latitude == null || selectedLocation.longitude == null) return;
+    setPickup({
+      latitude: selectedLocation.latitude,
+      longitude: selectedLocation.longitude,
+      address: selectedLocation.address || `${selectedLocation.label}, ${selectedLocation.city}`,
+    });
+  }, [pickup, selectedLocation?.latitude, selectedLocation?.longitude, selectedLocation?.address, selectedLocation?.label, selectedLocation?.city, setPickup]);
+
+  useEffect(() => {
     void servicePricing(config.tabLabel).then(setPricing);
   }, [config.tabLabel]);
 
   useEffect(() => {
+    if (!user || !token) {
+      setActiveJob(null);
+      setCheckingActiveJob(false);
+      setError("");
+      return;
+    }
     let cancelled = false;
+    setCheckingActiveJob(true);
     getActiveJobOrder()
       .then((order) => { if (!cancelled) setActiveJob(order); })
       .catch(() => { if (!cancelled) setError("Could not verify your active ride or parcel. Try again before booking."); })
       .finally(() => { if (!cancelled) setCheckingActiveJob(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [user, token]);
 
   // When pickup/drop change, drop any quote that belonged to the previous trip
   // and re-fetch so the fare always matches the pins on the map.
@@ -194,17 +213,35 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
 
   return (
     <View style={[styles.card, { borderTopColor: config.theme.primary }]}>
+      <View style={styles.introRow}>
+        <View style={[styles.serviceIcon, { backgroundColor: config.theme.primaryMuted }]}>
+          <Icon name={isParcel ? "parcel" : "bike"} size={22} color={config.theme.gradientDeep} />
+        </View>
+        <View style={styles.introCopy}>
+          <Text style={styles.introTitle}>{isParcel ? "Door-to-door parcel" : "Your next ride"}</Text>
+          <Text style={styles.introSubtitle}>{isParcel ? "Choose a package and two points" : "Set your route to see the fare"}</Text>
+        </View>
+        <View style={[styles.livePill, { backgroundColor: config.theme.primaryMuted }]}>
+          <View style={[styles.liveDot, { backgroundColor: config.theme.gradientDeep }]} />
+          <Text style={[styles.liveText, { color: config.theme.gradientDeep }]}>LIVE FARE</Text>
+        </View>
+      </View>
+      <View style={styles.routeHeading}>
+        <Text style={styles.routeLabel}>YOUR ROUTE</Text>
+        <Text style={styles.routeHint}>Tap to edit</Text>
+      </View>
       <LocationRow label="Pickup" value={pickup} onPress={() => openPicker("pickup")} />
       <LocationRow label="Drop" value={drop} onPress={() => openPicker("drop")} />
       {isParcel ? (
         <View style={styles.field}>
-          <Text style={typography.captionStrong}>Package type</Text>
+          <Text style={styles.fieldLabel}>PACKAGE TYPE</Text>
           <TextInput
             value={packageType}
             onChangeText={setPackageType}
             placeholder="e.g. Small package, Documents"
             placeholderTextColor={colors.muted}
             style={styles.input}
+            accessibilityLabel="Package type"
           />
         </View>
       ) : null}
@@ -231,8 +268,23 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
         <RideMapPreview pickup={pickup} drop={drop} height={180} />
       ) : null}
 
-      {activeJob ? <Text style={styles.error}>You have an active {activeJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel. <Text onPress={() => router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={{fontWeight:"800"}}>View activity</Text></Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {activeJob ? (
+        <View style={styles.activeJobNotice}>
+          <Icon name="time" size={18} color={colors.warning} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.noticeTitle}>You have an active {activeJob.service.toLowerCase()}</Text>
+            <Text style={styles.noticeCopy}>Finish or cancel it before booking another ride or parcel.</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: "/(tabs)/activity", params: { tab: activeJob.service.toLowerCase().includes("parcel") ? "PARCELS" : "RIDES" } })}
+            hitSlop={8}
+          >
+            <Text style={styles.noticeAction}>VIEW</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {error ? <View style={styles.errorBox}><Icon name="alert" size={16} color={colors.error} /><Text style={styles.error}>{error}</Text></View> : null}
 
       {previewIsCurrent && !activeJob ? (
         <FareOverlay
@@ -243,6 +295,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
           perKm={preview!.perKm}
           platformFee={preview!.platformFee}
           total={preview!.total}
+          serviceLabel={config.tabLabel}
           onBook={() => void book()}
           booking={booking}
         />
@@ -305,23 +358,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.background,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md + 2,
+    minHeight: 64,
+    backgroundColor: colors.surface,
   },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
   dotDrop: { backgroundColor: colors.dark, borderRadius: 2 },
   locationValue: { ...typography.body, color: colors.text, marginTop: 2 },
   locationPlaceholder: { ...typography.body, color: colors.muted, marginTop: 2 },
-  field: { gap: 6 },
+  field: { gap: spacing.sm, paddingTop: spacing.xs },
+  fieldLabel: { ...typography.captionStrong, fontSize: 10, letterSpacing: 1, color: colors.muted },
   input: {
-    height: 46,
+    height: 50,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     color: colors.text,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
+  introRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.xs },
+  serviceIcon: { width: 46, height: 46, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
+  introCopy: { flex: 1, gap: 2 },
+  introTitle: { ...typography.bodyStrong, fontSize: 16 },
+  introSubtitle: { ...typography.caption, color: colors.muted },
+  livePill: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  liveDot: { width: 6, height: 6, borderRadius: 3 },
+  liveText: { fontSize: 9, fontWeight: "900", letterSpacing: 0.6 },
+  routeHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.xs },
+  routeLabel: { ...typography.captionStrong, fontSize: 10, letterSpacing: 1, color: colors.muted },
+  routeHint: { ...typography.caption, fontSize: 11, color: colors.muted },
   savedRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   savedChip: {
     flexDirection: "row",
@@ -334,5 +401,10 @@ const styles = StyleSheet.create({
     maxWidth: 180,
   },
   savedText: { ...typography.caption, fontSize: 10.5, color: colors.primary, fontWeight: "700" },
-  error: { ...typography.caption, color: colors.error, fontWeight: "700" },
+  activeJobNotice: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.warningMuted, backgroundColor: "#FFFBEB" },
+  noticeTitle: { ...typography.captionStrong, color: colors.text },
+  noticeCopy: { ...typography.caption, color: colors.muted, fontSize: 11 },
+  noticeAction: { ...typography.captionStrong, fontSize: 10, color: colors.primary },
+  errorBox: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.errorMuted },
+  error: { ...typography.caption, flex: 1, color: colors.error, fontWeight: "700" },
 });

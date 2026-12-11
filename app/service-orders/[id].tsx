@@ -6,14 +6,16 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Icon } from "@/components/Icon";
+import { RideMapPreview } from "@/components/RideMapPreview";
 import { RemoteImage } from "@/components/RemoteImage";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { StatusStepper } from "@/orders/StatusStepper";
 import { OrdersSectionTitle, Hairline, MoneyRow, MonogramTile } from "@/orders/OrderFragments";
-import { serviceBucket } from "@/orders/orderStatus";
+import { isServiceCancelled, isServiceOngoing, serviceBucket } from "@/orders/orderStatus";
+import { serviceStatusBadge } from "@/orders/StatusBadge";
 import { serviceOrderService, ServiceOrder } from "@/services/ServiceOrderService";
 import { useReorder } from "@/hooks/useReorder";
-import { colors, spacing, typography } from "@/theme";
+import { colors, radius, spacing, typography } from "@/theme";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -55,12 +57,16 @@ export default function ServiceOrderTrackingScreen() {
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
-    const interval = setInterval(() => void load(), POLL_INTERVAL_MS);
-    return () => {
-      clearTimeout(t);
-      clearInterval(interval);
-    };
+    return () => clearTimeout(t);
   }, [load]);
+
+  // Keep an active ride/order current, but stop polling once it has completed
+  // or been cancelled. The tracking page itself does not reload.
+  useEffect(() => {
+    if (!order || !isServiceOngoing(order.status)) return;
+    const interval = setInterval(() => void load(), POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [load, order?.status]);
 
   if (notFound && !order) {
     return (
@@ -87,7 +93,7 @@ export default function ServiceOrderTrackingScreen() {
   const isRide = order.service === "Bike Taxi";
   const isParcel = order.service === "Parcel";
   const finalStatus = isRide ? "COMPLETED" : "DELIVERED";
-  const cancelled = order.status.startsWith("CANCELLED");
+  const cancelled = isServiceCancelled(order.status);
   const finished = order.status === finalStatus;
   const pending = order.status === "READY_FOR_PICKUP";
   const code = String(order.details.verificationCode ?? "");
@@ -100,6 +106,36 @@ export default function ServiceOrderTrackingScreen() {
   const brand = order.vendorName || order.service;
   const meta = isRide || isParcel ? (isRide ? "Bike Taxi" : "Parcel") : "GoCart Store";
   const statusLabel = pending ? "Matching you with a nearby partner…" : STEP_LABEL[order.status] ?? order.status.replaceAll("_", " ");
+  const accent = isRide ? "#A16207" : isParcel ? "#1E64A8" : colors.success;
+  const accentSoft = isRide ? "#FEF9C3" : isParcel ? "#E4F1FB" : colors.successMuted;
+  const coordinate = (value: unknown) => value == null || (typeof value === "string" && !value.trim()) ? Number.NaN : Number(value);
+  const pickupLatitude = coordinate(order.details.pickupLatitude);
+  const pickupLongitude = coordinate(order.details.pickupLongitude);
+  const dropLatitude = coordinate(order.details.dropLatitude);
+  const dropLongitude = coordinate(order.details.dropLongitude);
+  const hasRouteCoordinates = [pickupLatitude, pickupLongitude, dropLatitude, dropLongitude].every(Number.isFinite);
+  const hasPartnerFix = Number.isFinite(order.partner?.latitude) && Number.isFinite(order.partner?.longitude);
+  const jobRoutePanel = (isRide || isParcel || hasRouteCoordinates) && (pickup || drop) ? (
+    <Section>
+      <SectionTitle>{isRide ? "YOUR TRIP" : "PARCEL ROUTE"}</SectionTitle>
+      {hasRouteCoordinates ? (
+        <RideMapPreview
+          pickup={{ latitude: pickupLatitude, longitude: pickupLongitude, address: pickup }}
+          drop={{ latitude: dropLatitude, longitude: dropLongitude, address: drop }}
+          partner={hasPartnerFix ? { latitude: order.partner!.latitude!, longitude: order.partner!.longitude!, name: order.partner?.name ?? "Delivery partner" } : null}
+          pickupLabel={isRide || isParcel ? "Pickup" : "Goocart office / store"}
+          dropLabel={isRide || isParcel ? "Drop-off" : "Customer"}
+          height={170}
+        />
+      ) : null}
+      <View style={[styles.routeCard, { borderColor: `${accent}40` }]}>
+        {pickup ? <View style={styles.locRow}><View style={[styles.locDot, { backgroundColor: accent }]} /><View style={{ flex: 1, gap: 2 }}><Text style={styles.routeStopLabel}>PICKUP</Text><Text style={styles.locText}>{pickup}</Text></View></View> : null}
+        {pickup && drop ? <View style={styles.routeConnector} /> : null}
+        {drop ? <View style={styles.locRow}><View style={[styles.locDot, styles.locDotEnd]} /><View style={{ flex: 1, gap: 2 }}><Text style={styles.routeStopLabel}>DROP-OFF</Text><Text style={styles.locText}>{drop}</Text></View></View> : null}
+        {typeof distanceKm === "number" ? <Text style={[styles.routeDistance, { color: accent }]}>{distanceKm} km route</Text> : null}
+      </View>
+    </Section>
+  ) : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -107,13 +143,25 @@ export default function ServiceOrderTrackingScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Status hero */}
-        <View style={{ gap: 6 }}>
-          <Text style={styles.eyebrow}>{finished ? "COMPLETED" : cancelled ? "CANCELLED" : "LIVE"}</Text>
-          <Text style={styles.title}>{finished ? (isRide ? "Ride completed" : "Delivered") : cancelled ? "Cancelled" : statusLabel}</Text>
-          <Text style={styles.muted}>
-            {meta} · {order.service}
-          </Text>
-        </View>
+        {isRide || isParcel ? (
+          <View style={[styles.jobStatusHero, { backgroundColor: isRide ? "#24211C" : "#123A63" }]}>
+            <View style={[styles.jobHeroIcon, { backgroundColor: accentSoft }]}>
+              <Icon name={isRide ? "bike" : "parcel"} size={24} color={accent} />
+            </View>
+            <View style={styles.jobHeroCopy}>
+              <Text style={styles.jobHeroEyebrow}>{cancelled ? "BOOKING UPDATE" : finished ? "TRIP COMPLETE" : isRide ? "RIDE STATUS" : "PARCEL STATUS"}</Text>
+              <Text style={styles.jobHeroTitle}>{finished ? (isRide ? "Ride completed" : "Parcel delivered") : cancelled ? "Booking cancelled" : statusLabel}</Text>
+              <Text style={styles.jobHeroRef}>{order.reference}</Text>
+            </View>
+            <View style={styles.jobHeroBadge}>{serviceStatusBadge(order.status)}</View>
+          </View>
+        ) : (
+          <View style={{ gap: 6 }}>
+            <Text style={styles.eyebrow}>{finished ? "COMPLETED" : cancelled ? "CANCELLED" : "LIVE"}</Text>
+            <Text style={styles.title}>{finished ? "Delivered" : cancelled ? "Cancelled" : statusLabel}</Text>
+            <Text style={styles.muted}>{meta} · {order.service}</Text>
+          </View>
+        )}
 
         {!finished && !cancelled && (
           <>
@@ -132,22 +180,13 @@ export default function ServiceOrderTrackingScreen() {
             ) : null}
 
             {/* Route / fare */}
-            {pickup || drop ? (
+            {!(isRide || isParcel) && (pickup || drop) ? (
               <Section>
-                <SectionTitle>{isRide ? "TRIP DETAILS" : "DELIVERY"}</SectionTitle>
-                {pickup ? (
-                  <View style={styles.locRow}>
-                    <View style={styles.locDot} />
-                    <Text style={styles.locText}>{pickup}</Text>
-                  </View>
-                ) : null}
-                {drop ? (
-                  <View style={styles.locRow}>
-                    <View style={[styles.locDot, styles.locDotEnd]} />
-                    <Text style={styles.locText}>{drop}</Text>
-                  </View>
-                ) : null}
-                {typeof distanceKm === "number" ? <Text style={styles.muted}>{distanceKm} km trip</Text> : null}
+                <SectionTitle>DELIVERY DETAILS</SectionTitle>
+                <View style={styles.routeCard}>
+                  {pickup ? <View style={styles.locRow}><View style={[styles.locDot, { backgroundColor: accent }]} /><Text style={styles.locText}>{pickup}</Text></View> : null}
+                  {drop ? <View style={styles.locRow}><View style={[styles.locDot, styles.locDotEnd]} /><Text style={styles.locText}>{drop}</Text></View> : null}
+                </View>
               </Section>
             ) : null}
 
@@ -174,7 +213,7 @@ export default function ServiceOrderTrackingScreen() {
             {order.partner ? (
               <Section>
                 <SectionTitle>{isRide ? "YOUR DRIVER" : "DELIVERY PARTNER"}</SectionTitle>
-                <View style={styles.partnerRow}>
+                <View style={[styles.partnerRow, styles.partnerCard]}>
                   <RemoteImage uri={order.partner.photoUrl} fallbackLabel={order.partner.name ?? "P"} style={styles.partnerAvatar} />
                   <View style={{ flex: 1, gap: 1 }}>
                     <Text style={typography.bodyStrong}>{order.partner.name}</Text>
@@ -196,8 +235,10 @@ export default function ServiceOrderTrackingScreen() {
             {!pending && code ? (
               <Section>
                 <SectionTitle>DELIVERY CODE</SectionTitle>
-                <Text style={styles.otp}>{code}</Text>
-                <Text style={styles.muted}>Show this code to your partner to confirm.</Text>
+                <View style={styles.codeCard}>
+                  <Text style={styles.otp}>{code}</Text>
+                  <Text style={styles.muted}>Share this code with your partner at pickup or handover.</Text>
+                </View>
               </Section>
             ) : null}
 
@@ -208,6 +249,8 @@ export default function ServiceOrderTrackingScreen() {
             </Section>
           </>
         )}
+
+        {jobRoutePanel}
 
         {finished || cancelled ? (
           <View style={styles.actions}>
@@ -222,8 +265,10 @@ export default function ServiceOrderTrackingScreen() {
         {/* Fare + reorder */}
         <Section>
           {!finished && !cancelled ? <SectionTitle>PAYMENT</SectionTitle> : null}
-          <MoneyRow label="Order total" value={`₹${order.total}`} strong />
-          <Text style={styles.orderInfoText}>Order {order.reference} · Placed {new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</Text>
+          <View style={[styles.paymentCard, (isRide || isParcel) && { borderColor: `${accent}40` }]}>
+            <MoneyRow label={isRide ? "Ride fare" : isParcel ? "Delivery fee" : "Order total"} value={`₹${order.total}`} strong />
+            <Text style={styles.orderInfoText}>{order.reference} · {new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</Text>
+          </View>
         </Section>
 
         {!isRide && !isParcel && serviceBucket(order.status) === "completed" && finished ? (
@@ -254,7 +299,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   loadingWrap: { padding: spacing.xl },
-  scroll: { padding: spacing.xl, paddingBottom: 40, gap: spacing.sm },
+  scroll: { padding: spacing.xl, paddingBottom: 48, gap: spacing.sm, width: "100%", maxWidth: 820, alignSelf: "center" },
   eyebrow: { ...typography.captionStrong, fontSize: 10, letterSpacing: 1.2, color: colors.primary, textTransform: "uppercase" },
   title: { ...typography.h1, fontSize: 26 },
   muted: { ...typography.caption, color: colors.muted },
@@ -274,4 +319,18 @@ const styles = StyleSheet.create({
   linkRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: spacing.sm },
   linkText: { ...typography.captionStrong, color: colors.primary },
   orderInfoText: { ...typography.caption, color: colors.muted, textAlign: "center", marginTop: spacing.sm },
+  jobStatusHero: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg, borderRadius: radius.xl, minHeight: 116 },
+  jobHeroIcon: { width: 50, height: 50, borderRadius: radius.lg, alignItems: "center", justifyContent: "center" },
+  jobHeroCopy: { flex: 1, gap: 4, minWidth: 0 },
+  jobHeroEyebrow: { fontSize: 9, fontWeight: "900", color: "#D6D3D1", letterSpacing: 1.2 },
+  jobHeroTitle: { ...typography.h2, color: colors.white, fontSize: 18 },
+  jobHeroRef: { ...typography.caption, color: "#C8C5C0", fontSize: 11 },
+  jobHeroBadge: { alignSelf: "flex-start" },
+  routeCard: { gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md },
+  routeStopLabel: { fontSize: 9, fontWeight: "900", letterSpacing: 1, color: colors.muted },
+  routeConnector: { width: 1, height: 16, backgroundColor: colors.border, marginLeft: 4 },
+  routeDistance: { ...typography.captionStrong, fontSize: 11, marginTop: spacing.xs, marginLeft: spacing.xs },
+  partnerCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md },
+  codeCard: { alignItems: "center", gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderStyle: "dashed", borderRadius: radius.lg, padding: spacing.lg },
+  paymentCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg },
 });

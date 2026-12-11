@@ -4,18 +4,13 @@ import { Platform } from "react-native";
 // Where the app finds the Goocart backend.
 //
 // Resolution order:
-//   1. EXPO_PUBLIC_API_URL — baked in at build time. REQUIRED for a real APK,
-//      because a standalone build has no Metro server to infer a host from.
-//   2. In Expo Go / dev, derive the host from the Metro bundler URL the device
-//      already connected to (your machine's LAN IP). "localhost" would resolve
-//      to the phone itself, so it is never a useful default on a device.
+//   1. EXPO_PUBLIC_API_URL — baked in at build time, when explicitly set.
+//   2. Otherwise every platform uses the production backend.
 //
 // If neither works we surface `apiConfigError` and let the UI show a clear
 // message. Throwing here would crash the app before it can render anything.
 
-const PRODUCTION_API_URL = "https://api.yetrixtechnologies.com";
-const DEV_BACKEND_PORT = 3001;
-
+const PRODUCTION_API_URL = "https://api.goocartindia.com";
 function resolveProductionUrl(explicit?: string): { url: string; error: string | null } {
   const candidate = (explicit || PRODUCTION_API_URL).replace(/\/$/, "");
 
@@ -26,9 +21,6 @@ function resolveProductionUrl(explicit?: string): { url: string; error: string |
     // usesCleartextTraffic for that case.
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new Error("unsupported protocol");
-    }
-    if (!explicit && parsed.protocol !== "https:") {
-      throw new Error("default production URL must be HTTPS");
     }
   } catch {
     return {
@@ -82,19 +74,10 @@ function resolve(): { url: string; error: string | null } {
     return { url, error: null };
   }
 
-  if (Platform.OS === "web") {
-    const hostname = typeof window !== "undefined" && window.location?.hostname ? window.location.hostname : "localhost";
-    return { url: `http://${hostname}:${DEV_BACKEND_PORT}`, error: null };
-  }
-
-  const host = inferDevHost();
-  if (host) return { url: `http://${host}:${DEV_BACKEND_PORT}`, error: null };
-
-  return {
-    url: "",
-    error:
-      "Development backend not found. Set EXPO_PUBLIC_API_URL in customer/.env and restart Expo.",
-  };
+  // Keep the app on live catalog/order data even when it is opened through
+  // Expo Go or the web development server. A local or staging .env value still
+  // overrides this default above.
+  return resolveProductionUrl();
 }
 
 const resolved = resolve();

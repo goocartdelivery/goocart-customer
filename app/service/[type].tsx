@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { Icon } from "@/components/Icon";
+import { RideMapPreview } from "@/components/RideMapPreview";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { EmptyState } from "@/components/EmptyState";
 import { RemoteImage } from "@/components/RemoteImage";
@@ -15,13 +16,14 @@ import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/us
 import { ServiceType } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 
-const API_KEY:Record<ServiceType,string>={FOOD:"FOOD",GROCERY:"GROCERY",VEGETABLES:"VEGETABLES",MART:"MART",MEDICINE:"MEDICINE",BIKE_TAXI:"BIKE_TAXI",PARCEL:"PARCEL"};
+const API_KEY:Record<ServiceType,string>={FOOD:"FOOD",GROCERY:"GROCERY",VEGETABLES:"VEGETABLES",MART:"MART",MEDICINE:"MEDICINE",MEAT:"MEAT",BIKE_TAXI:"BIKE_TAXI",PARCEL:"PARCEL"};
 
 export default function ServiceScreen(){
   const {type}=useLocalSearchParams<{type:ServiceType}>();
   const service=(type||"GROCERY") as ServiceType;
   const meta=serviceMeta(service);
   const user=useAuthStore((s)=>s.user);
+  const token=useAuthStore((s)=>s.token);
   const location=useLocationStore((s)=>s.selected);
   const pickup=useRideBookingStore((s)=>s.pickup);
   const drop=useRideBookingStore((s)=>s.drop);
@@ -46,13 +48,14 @@ export default function ServiceScreen(){
   const previewIsCurrent=preview!==null&&previewFor===tripKey;
 
   useEffect(()=>{
-    if(!isJob){setCheckingActiveJob(false);return;}
+    if(!isJob||!user||!token){setActiveJob(null);setCheckingActiveJob(false);setError("");return;}
     let cancelled=false;
+    setCheckingActiveJob(true);
     getActiveJobOrder().then((order)=>{if(!cancelled)setActiveJob(order);})
       .catch(()=>{if(!cancelled)setError("Could not verify your active ride or parcel. Try again before booking.");})
       .finally(()=>{if(!cancelled)setCheckingActiveJob(false);});
     return()=>{cancelled=true;};
-  },[isJob]);
+  },[isJob,user,token]);
 
   // Default pickup to the app's already-selected general location so a rider
   // who already set "Home"/"Work" doesn't have to place the pickup pin from
@@ -137,20 +140,25 @@ export default function ServiceScreen(){
     finally{setBusy(false);}
   };
 
-  return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.header}><Pressable onPress={()=>router.back()} accessibilityLabel="Back"><Icon name="back" size={22} color={colors.text}/></Pressable><View><Text style={typography.h2}>{meta.label}</Text><Text style={typography.caption}>Live pricing and availability from Goocart admin</Text></View></View><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={{flex:1}}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    {error?<Text style={styles.error}>{error}</Text>:null}
-    {isJob?<View style={styles.card}>
+  return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.header}><Pressable style={styles.backButton} onPress={()=>router.back()} accessibilityRole="button" accessibilityLabel="Back"><Icon name="back" size={20} color={colors.text}/></Pressable><View style={styles.headerCopy}><Text style={typography.h2}>{meta.label}</Text><Text style={typography.caption}>{isJob ? (service === "PARCEL" ? "Door-to-door delivery, priced before you book" : "A quick ride with a fare confirmed upfront") : "Live pricing and availability from Goocart admin"}</Text></View>{isJob?<View style={[styles.headerIcon,{backgroundColor:service === "PARCEL" ? "#E4F1FB" : "#FEF9C3"}]}><Icon name={service === "PARCEL" ? "parcel" : "bike"} size={20} color={service === "PARCEL" ? "#1E64A8" : "#A16207"}/></View>:null}</View><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={{flex:1}}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    {error&&!isJob?<Text style={styles.error}>{error}</Text>:null}
+    {isJob?<View style={[styles.card,styles.jobCard,{borderTopColor:service === "PARCEL" ? "#2B82D9" : "#EAB308"}]}>
+      <View style={styles.cardHeading}><View style={styles.headingCopy}><Text style={styles.cardTitle}>{service === "PARCEL" ? "Send a parcel" : "Plan your ride"}</Text><Text style={styles.cardSubtitle}>Your price updates when the route changes.</Text></View><View style={[styles.livePill,{backgroundColor:service === "PARCEL" ? "#E4F1FB" : "#FEF9C3"}]}><View style={[styles.liveDot,{backgroundColor:service === "PARCEL" ? "#2B82D9" : "#A16207"}]}/><Text style={[styles.liveLabel,{color:service === "PARCEL" ? "#1E64A8" : "#A16207"}]}>LIVE PRICING</Text></View></View>
+      <Text style={styles.routeCaption}>PICKUP & DROP-OFF</Text>
       <LocationRow label="Pickup" value={pickup} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"pickup"}});}}/>
       <LocationRow label="Drop" value={drop} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"drop"}});}}/>
-      {service==="PARCEL"?<Field label="Package type" value={packageType} onChangeText={setPackageType}/>:null}
-      <PrimaryButton label={checkingFare?"Checking…":"Check fare"} variant="outline" onPress={()=>void checkFare()} disabled={checkingFare||!pricing}/>
-      {activeJob?<Text style={styles.error}>You have an active {activeJob.service.toLowerCase()}. Complete or cancel it before booking another ride or parcel. <Text onPress={()=>router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={{fontWeight:"800"}}>View activity</Text></Text>:null}
+      {pickup&&drop?<RideMapPreview pickup={pickup} drop={drop} height={165}/>:null}
+      {service==="PARCEL"?<Field label="Package type" value={packageType} onChangeText={setPackageType} placeholder="e.g. Small package, Documents"/>:null}
+      {activeJob?<View style={styles.activeNotice}><Icon name="time" size={18} color={colors.warning}/><View style={{flex:1,gap:2}}><Text style={styles.activeTitle}>You have an active {activeJob.service.toLowerCase()}</Text><Text style={styles.cardSubtitle}>Complete it before booking another.</Text></View><Text onPress={()=>router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={styles.activeAction}>VIEW</Text></View>:null}
+      {error?<View style={styles.errorBox}><Icon name="alert" size={16} color={colors.error}/><Text style={styles.error}>{error}</Text></View>:null}
       {previewIsCurrent&&preview&&!activeJob?<View style={styles.quote}>
         <View>
-          <Text style={typography.caption}>{preview.distanceKm} km • ₹{preview.baseFare} base + ₹{preview.perKm}/km + ₹{preview.platformFee} fee</Text>
-          <Text style={typography.h2}>₹{preview.total}</Text>
+          <Text style={styles.quoteDistance}>{preview.distanceKm} km route</Text>
+          <Text style={styles.quoteBreakdown}>₹{preview.baseFare} base · ₹{preview.perKm}/km · ₹{preview.platformFee} fee</Text>
         </View>
+        <Text style={styles.quoteTotal}>₹{preview.total}</Text>
       </View>:<Text style={typography.caption}>Check the fare before booking — distance is calculated from your addresses.</Text>}
+      <PrimaryButton label={checkingFare?"Checking fare…":"Get live fare"} variant="outline" onPress={()=>void checkFare()} disabled={checkingFare||!pricing||!pickup||!drop}/>
       <PrimaryButton label={busy?"Booking…":user?`Book ${meta.label}`:"Sign in to book"} onPress={()=>void book()} disabled={busy||!previewIsCurrent||checkingActiveJob||!!activeJob}/>
     </View>:
     products===null?<Text style={typography.body}>Loading live products…</Text>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="Admin can add products and stock from the Catalog page."/>:<><Text style={typography.eyebrow}>AVAILABLE NOW</Text>{products.map((product)=><View key={product.id} style={styles.product}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={{flex:1}}><Text style={typography.bodyStrong}>{product.name}</Text>
@@ -177,4 +185,45 @@ function LocationRow({label,value,onPress}:{label:string;value:{address:string}|
   </Pressable>;
 }
 
-const styles=StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},header:{flexDirection:"row",alignItems:"center",gap:spacing.md,padding:spacing.xl,backgroundColor:colors.surface,borderBottomWidth:1,borderBottomColor:colors.border},content:{padding:spacing.xl,gap:spacing.md,paddingBottom:120},card:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},field:{gap:6},input:{height:48,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,paddingHorizontal:spacing.md,color:colors.text,backgroundColor:colors.background},locationRow:{flexDirection:"row",alignItems:"center",gap:spacing.md,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:spacing.md,backgroundColor:colors.background},locationDot:{width:10,height:10,borderRadius:5,backgroundColor:colors.primary},locationDotDrop:{backgroundColor:colors.dark,borderRadius:2},locationValue:{...typography.body,color:colors.text,marginTop:2},locationPlaceholder:{...typography.body,color:colors.muted,marginTop:2},quote:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:colors.primaryMuted,borderRadius:radius.md,padding:spacing.md},product:{flexDirection:"row",alignItems:"center",gap:spacing.md,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:spacing.lg},productImage:{width:56,height:56,borderRadius:radius.sm},price:{...typography.captionStrong,color:colors.primary,marginTop:5},rxTag:{fontSize:9,fontWeight:"800",color:"#0E9F6E",marginTop:2,letterSpacing:0.2},mrpStrike:{...typography.caption,color:colors.muted,textDecorationLine:"line-through"},stepper:{flexDirection:"row",alignItems:"center",gap:spacing.md},step:{fontSize:22,color:colors.primary,fontWeight:"800",padding:6},checkout:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:spacing.md,backgroundColor:colors.dark,borderRadius:radius.lg,padding:spacing.lg},error:{...typography.caption,color:colors.error}});
+const styles=StyleSheet.create({
+  safe:{flex:1,backgroundColor:colors.background},
+  header:{flexDirection:"row",alignItems:"center",gap:spacing.md,padding:spacing.lg,backgroundColor:colors.surface,borderBottomWidth:1,borderBottomColor:colors.border},
+  backButton:{width:40,height:40,borderRadius:20,backgroundColor:colors.background,alignItems:"center",justifyContent:"center"},
+  headerCopy:{flex:1,gap:3},
+  headerIcon:{width:42,height:42,borderRadius:radius.md,alignItems:"center",justifyContent:"center"},
+  content:{padding:spacing.xl,gap:spacing.md,paddingBottom:120,width:"100%",maxWidth:780,alignSelf:"center"},
+  card:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},
+  jobCard:{borderTopWidth:4,borderTopLeftRadius:radius.xl,borderTopRightRadius:radius.xl},
+  cardHeading:{flexDirection:"row",alignItems:"center",gap:spacing.md},
+  headingCopy:{flex:1,gap:3},
+  cardTitle:{...typography.h2,fontSize:18},
+  cardSubtitle:{...typography.caption,color:colors.muted},
+  livePill:{flexDirection:"row",alignItems:"center",gap:5,paddingHorizontal:spacing.sm,paddingVertical:6,borderRadius:radius.pill},
+  liveDot:{width:6,height:6,borderRadius:3},
+  liveLabel:{fontSize:9,fontWeight:"900",letterSpacing:0.5},
+  routeCaption:{fontSize:10,fontWeight:"900",letterSpacing:1,color:colors.muted,marginTop:spacing.xs},
+  field:{gap:6},
+  input:{height:50,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,paddingHorizontal:spacing.md,color:colors.text,backgroundColor:colors.background},
+  locationRow:{flexDirection:"row",alignItems:"center",gap:spacing.md,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:spacing.md,backgroundColor:colors.background,minHeight:62},
+  locationDot:{width:10,height:10,borderRadius:5,backgroundColor:colors.primary},
+  locationDotDrop:{backgroundColor:colors.dark,borderRadius:2},
+  locationValue:{...typography.body,color:colors.text,marginTop:2},
+  locationPlaceholder:{...typography.body,color:colors.muted,marginTop:2},
+  quote:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:colors.successMuted,borderWidth:1,borderColor:"#BBE5C7",borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},
+  quoteDistance:{...typography.captionStrong,color:colors.success},
+  quoteBreakdown:{...typography.caption,color:colors.muted,marginTop:4},
+  quoteTotal:{fontSize:26,fontWeight:"900",color:colors.text},
+  activeNotice:{flexDirection:"row",alignItems:"center",gap:spacing.sm,padding:spacing.md,borderRadius:radius.md,borderWidth:1,borderColor:colors.warningMuted,backgroundColor:"#FFFBEB"},
+  activeTitle:{...typography.captionStrong,color:colors.text},
+  activeAction:{...typography.captionStrong,fontSize:10,color:colors.primary},
+  errorBox:{flexDirection:"row",alignItems:"flex-start",gap:spacing.sm,padding:spacing.md,borderRadius:radius.md,backgroundColor:colors.errorMuted},
+  product:{flexDirection:"row",alignItems:"center",gap:spacing.md,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.lg,padding:spacing.lg},
+  productImage:{width:56,height:56,borderRadius:radius.sm},
+  price:{...typography.captionStrong,color:colors.primary,marginTop:5},
+  rxTag:{fontSize:9,fontWeight:"800",color:"#0E9F6E",marginTop:2,letterSpacing:0.2},
+  mrpStrike:{...typography.caption,color:colors.muted,textDecorationLine:"line-through"},
+  stepper:{flexDirection:"row",alignItems:"center",gap:spacing.md},
+  step:{fontSize:22,color:colors.primary,fontWeight:"800",padding:6},
+  checkout:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:spacing.md,backgroundColor:colors.dark,borderRadius:radius.lg,padding:spacing.lg},
+  error:{...typography.caption,color:colors.error,fontWeight:"700",flex:1},
+});

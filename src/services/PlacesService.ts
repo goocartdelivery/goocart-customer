@@ -1,92 +1,66 @@
 import * as Location from "expo-location";
-import { apiGet } from "@/services/apiClient";
+import { SERVICE_AREA_CENTER, SERVICE_AREA_RADIUS_KM, isInsideServiceArea } from "@/constants/serviceArea";
 
-// Search suggestions for the pickup/drop map picker. Primary path is
-// Google Places Autocomplete via our own server (server/src/lib/googlePlaces.ts)
-// — the same provider Rapido/Ola use — which needs no client API key since
-// it's called server-side. Falls back to free Nominatim (OpenStreetMap) if
-// the server doesn't have GOOGLE_PLACES_API_KEY configured yet, or the
-// request fails, so search never goes fully dead.
-//
-// Google results carry a placeId (coordinates need a separate Place
-// Details call — see resolvePlace); Nominatim results already carry
-// coordinates directly.
+// Photon is an open-source OpenStreetMap geocoder with search-as-you-type,
+// typo tolerance, multilingual data, and geographic bias. Configure a
+// self-hosted Photon endpoint for production; the public demo is for
+// occasional requests and has no uptime guarantee.
 export type PlaceSuggestion = { label: string; placeId?: string; latitude?: number; longitude?: number };
 
-const NOMINATIM_URL = "https://nominatim.openstreetmap.org";
-const USER_AGENT = "Goocart-Customer/1.0 (pickup/drop location picker)";
+const PHOTON_URL = process.env.EXPO_PUBLIC_PHOTON_URL?.trim().replace(/\/$/, "") || (__DEV__ ? "https://photon.komoot.io" : "");
 
-async function searchNominatim(query: string, near?: { latitude: number; longitude: number }): Promise<PlaceSuggestion[]> {
-  try {
-    const params = new URLSearchParams({ format: "json", limit: "6", q: query, countrycodes: "in" });
-    // India bounding box: south-west (68.0, 6.5) to north-east (97.5, 37.1)
-    params.set("viewbox", "68.0,6.5,97.5,37.1");
-    if (near) {
-      // ~20 km service radius around Jangareddygudem Bus Stand (1° lat ≈ 111 km).
-      const delta = 0.22;
-      params.set("viewbox", `${near.longitude - delta},${near.latitude + delta},${near.longitude + delta},${near.latitude - delta}`);
-      params.set("bounded", "1");
-    }
-    const res = await fetch(`${NOMINATIM_URL}/search?${params.toString()}`, { headers: { "User-Agent": USER_AGENT } });
-    if (!res.ok) return [];
-    const rows = (await res.json()) as Array<{ display_name?: string; lat?: string; lon?: string }>;
-    return rows
-      .filter((row) => row.display_name && row.lat && row.lon)
-      .map((row) => ({ label: row.display_name!, latitude: Number(row.lat), longitude: Number(row.lon) }))
-      .filter((row) => Number.isFinite(row.latitude) && Number.isFinite(row.longitude));
-  } catch {
-    return [];
-  }
+type PhotonFeature = {
+  geometry?: { coordinates?: [number, number] };
+  properties?: { name?: string; street?: string; housenumber?: string; district?: string; suburb?: string; city?: string; town?: string; village?: string; county?: string; state?: string; postcode?: string; country?: string };
+};
+
+function photonLabel(place: NonNullable<PhotonFeature["properties"]>): string {
+  const street = [place.housenumber, place.street].filter(Boolean).join(" ");
+  const locality = place.city || place.town || place.village || place.suburb || place.district || place.county;
+  const parts = [place.name, street, locality, place.state, place.postcode, place.country].filter(Boolean) as string[];
+  const seen = new Set<string>();
+  return parts.filter((part) => { const key = part.trim().toLocaleLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }).join(", ");
 }
 
-export async function searchPlaces(query: string, near?: { latitude: number; longitude: number }): Promise<PlaceSuggestion[]> {
+function serviceAreaBounds(): string {
+  const latDelta = SERVICE_AREA_RADIUS_KM / 111.32;
+  const lonDelta = SERVICE_AREA_RADIUS_KM / (111.32 * Math.cos((SERVICE_AREA_CENTER.latitude * Math.PI) / 180));
+  return [SERVICE_AREA_CENTER.longitude - lonDelta, SERVICE_AREA_CENTER.latitude - latDelta, SERVICE_AREA_CENTER.longitude + lonDelta, SERVICE_AREA_CENTER.latitude + latDelta].join(",");
+}
+
+export async function searchPlaces(query: string, near: { latitude: number; longitude: number } = SERVICE_AREA_CENTER, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim();
   if (trimmed.length < 3) return [];
+  if (!PHOTON_URL) throw new Error("Place search needs EXPO_PUBLIC_PHOTON_URL to point to your Photon server.");
 
   try {
-    const data = await apiGet<{ results: { placeId: string; label: string }[] }>("/api/v1/customer/places/autocomplete", {
-      input: trimmed,
-      lat: near?.latitude,
-      lng: near?.longitude,
+    const params = new URLSearchParams({ q: trimmed, limit: "8", lang: "en", countrycode: "in", bbox: serviceAreaBounds(), lat: String(near.latitude), lon: String(near.longitude), zoom: "15", location_bias_scale: "0.2" });
+    const res = await fetch(`${PHOTON_URL}/api?${params.toString()}`, { signal, headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`Photon search returned ${res.status}.`);
+    const data = (await res.json()) as { features?: PhotonFeature[] };
+    return (data.features ?? []).flatMap((feature) => {
+      const coordinates = feature.geometry?.coordinates;
+      if (!coordinates || coordinates.length < 2) return [];
+      const [longitude, latitude] = coordinates;
+      const label = feature.properties ? photonLabel(feature.properties) : "";
+      if (!label || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !isInsideServiceArea({ latitude, longitude })) return [];
+      return [{ label, latitude, longitude }];
     });
-    if (data.results.length > 0) return data.results.map((r) => ({ label: r.label, placeId: r.placeId }));
   } catch {
-    // Fall through to Nominatim below.
+    if (signal?.aborted) return [];
+    throw new Error("Photon place search is unavailable.");
   }
-  return searchNominatim(trimmed, near);
 }
 
-/** OSM Nominatim search — always returns lat/lng (best fit for the Leaflet map). */
-export async function searchPlacesOsm(query: string, near?: { latitude: number; longitude: number }): Promise<PlaceSuggestion[]> {
-  const trimmed = query.trim();
-  if (trimmed.length < 3) return [];
-  return searchNominatim(trimmed, near);
+/** Photon search returns coordinates for the Leaflet map. */
+export async function searchPlacesOsm(query: string, near?: { latitude: number; longitude: number }, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+  return searchPlaces(query, near ?? SERVICE_AREA_CENTER, signal);
 }
 
-// Resolves a suggestion to exact coordinates — a second call for Google
-// results (Autocomplete never returns coordinates, only Place Details
-// does); Nominatim results already have them. Falls back to Nominatim by
-// label when Place Details is unavailable so the map can still fly there.
+// Photon search predictions already include their coordinates.
 export async function resolvePlace(suggestion: PlaceSuggestion): Promise<{ latitude: number; longitude: number; address: string } | null> {
   if (suggestion.latitude != null && suggestion.longitude != null) {
     return { latitude: suggestion.latitude, longitude: suggestion.longitude, address: suggestion.label };
-  }
-  if (suggestion.placeId) {
-    try {
-      const details = await apiGet<{ latitude: number; longitude: number; address: string }>("/api/v1/customer/places/details", {
-        placeId: suggestion.placeId,
-      });
-      if (Number.isFinite(details.latitude) && Number.isFinite(details.longitude)) {
-        return details;
-      }
-    } catch {
-      // Fall through to Nominatim by label.
-    }
-  }
-  const rows = await searchNominatim(suggestion.label);
-  const hit = rows[0];
-  if (hit?.latitude != null && hit?.longitude != null) {
-    return { latitude: hit.latitude, longitude: hit.longitude, address: hit.label || suggestion.label };
   }
   return null;
 }
@@ -151,35 +125,23 @@ export type OsmReverseResult = {
   suburb: string;
 };
 
-// OpenStreetMap Nominatim reverse geocode — pairs with the Leaflet/OSM map
-// picker and returns every structured field we can store (lat/lng stay with
-// the caller). Falls back to the device geocoder when Nominatim is offline.
+// Photon reverse geocoding pairs with the Leaflet/OSM map picker. If the
+// geocoder is unavailable, fall back to the device geocoder.
 export async function reverseGeocodeDetailedOsm(latitude: number, longitude: number): Promise<OsmReverseResult | null> {
   try {
-    const params = new URLSearchParams({
-      format: "jsonv2",
-      lat: String(latitude),
-      lon: String(longitude),
-      addressdetails: "1",
-      zoom: "18",
-    });
-    const res = await fetch(`${NOMINATIM_URL}/reverse?${params.toString()}`, {
-      headers: { "User-Agent": USER_AGENT },
-    });
+    const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: "en" });
+    const res = await fetch(`${PHOTON_URL}/reverse?${params.toString()}`, { headers: { Accept: "application/json" } });
     if (res.ok) {
-      const data = (await res.json()) as {
-        display_name?: string;
-        name?: string;
-        address?: Record<string, string>;
-      };
-      const a = data.address ?? {};
-      const street = [a.house_number, a.road || a.pedestrian || a.path].filter(Boolean).join(" ").trim();
-      const suburb = a.suburb || a.neighbourhood || a.village || a.hamlet || "";
-      const city = a.city || a.town || a.municipality || a.county || a.state_district || "";
-      const state = a.state || a.region || "";
-      const pincode = a.postcode || "";
-      const country = a.country || "";
-      const label = data.name || suburb || city || "Selected location";
+      const data = (await res.json()) as { features?: PhotonFeature[] };
+      const place = data.features?.[0]?.properties;
+      if (place) {
+      const street = [place.housenumber, place.street].filter(Boolean).join(" ").trim();
+      const suburb = place.suburb || place.district || place.village || "";
+      const city = place.city || place.town || place.village || place.county || "";
+      const state = place.state || "";
+      const pincode = place.postcode || "";
+      const country = place.country || "";
+      const label = place.name || suburb || city || "Selected location";
       const parts = [street, suburb, city, state, pincode, country].filter(Boolean);
       const seen = new Set<string>();
       const address =
@@ -191,9 +153,9 @@ export async function reverseGeocodeDetailedOsm(latitude: number, longitude: num
             return true;
           })
           .join(", ") ||
-        data.display_name ||
         `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
       return { label, address, street, city, state, pincode, country, suburb };
+      }
     }
   } catch {
     // Fall through to device geocoder.

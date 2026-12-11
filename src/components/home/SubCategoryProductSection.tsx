@@ -92,7 +92,7 @@ export function SubCategoryProductSection({ config, category }: Props) {
       ) : filtered.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            icon={config.type === "MEDICINE" ? "medical" : config.type === "GROCERY" ? "grocery" : config.type === "MART" ? "mart" : "vegetables"}
+            icon={config.type === "MEDICINE" ? "medical" : config.type === "GROCERY" ? "grocery" : config.type === "MART" ? "mart" : config.type === "MEAT" ? "food" : "vegetables"}
             title={query ? `No matches for "${query}"` : `No ${category.label.toLowerCase()} available`}
             copy={query ? "Try a different search term." : "Live items and stock are added by admin. Check back soon."}
           />

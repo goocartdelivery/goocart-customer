@@ -261,7 +261,7 @@ export default function CartScreen() {
   const handleStoreClear = () => {
     confirmAction(
       "Clear Store Cart?",
-      "This will remove all Grocery, Vegetables, Mart and Medicine items from your Store Cart.",
+      "This will remove all Grocery, Vegetables, Mart, Medicine and Meat items from your Store Cart.",
       () => {
         animate();
         storeClear();

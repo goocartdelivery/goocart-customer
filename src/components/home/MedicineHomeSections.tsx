@@ -6,10 +6,11 @@ import { GroceryHorizontalCarousel } from "@/components/home/GroceryHorizontalCa
 import { BrandsSection } from "@/components/home/BrandsSection";
 import { EmptyState } from "@/components/EmptyState";
 import { Icon } from "@/components/Icon";
-import { HOME_RAW_CATEGORIES, HomeCategory, serviceConfig } from "@/constants/serviceHome";
-import { matchesCategory, useServiceHomeStore, useServiceProducts } from "@/store/useServiceHomeStore";
+import { HomeCategory, serviceConfig } from "@/constants/serviceHome";
+import { useServiceHomeStore, useServiceProducts, useServiceProductCategories } from "@/store/useServiceHomeStore";
 import { useCategorySelectionStore } from "@/store/useCategorySelectionStore";
 import { ServiceProduct } from "@/services/ServiceOrderService";
+import { productCategoriesFromProducts } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
 
 type Props = {
@@ -18,26 +19,13 @@ type Props = {
 
 const SERVICE = "MEDICINE";
 
-function categoryKeywords(...keys: string[]): string[] {
-  const medicineCats = HOME_RAW_CATEGORIES.medicine;
-  const out: string[] = [];
-  for (const k of keys) {
-    const c = medicineCats.find((x) => x.key === k);
-    if (c) out.push(...c.keywords);
-  }
-  return out;
-}
-
-const PAIN_COLD_KW = categoryKeywords("pain-relief", "cold-flu");
-const VITAMIN_DIABETES_KW = categoryKeywords("vitamins-supplements", "diabetes-care");
-const DEVICES_FIRST_AID_KW = categoryKeywords("healthcare-devices", "first-aid");
-
 function byRatingDesc(a: ServiceProduct, b: ServiceProduct) {
   return (b.rating || 0) - (a.rating || 0);
 }
 
 export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Props) {
   const products = useServiceProducts(SERVICE);
+  const backendCategories = useServiceProductCategories(SERVICE);
   const state = useServiceHomeStore((s) => s.productsState[SERVICE] ?? "idle");
   const errorMessage = useServiceHomeStore((s) => s.productsError[SERVICE]);
   const loadProducts = useServiceHomeStore((s) => s.loadProducts);
@@ -51,24 +39,19 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
   const error = state === "error";
   const loaded = state === "loaded";
 
-  const painCold = useMemo(
-    () => products.filter((p) => matchesCategory(p, PAIN_COLD_KW)),
-    [products],
-  );
-  const vitaminsDiabetes = useMemo(
-    () => products.filter((p) => matchesCategory(p, VITAMIN_DIABETES_KW)),
-    [products],
-  );
-  const devicesFirstAid = useMemo(
-    () => products.filter((p) => matchesCategory(p, DEVICES_FIRST_AID_KW)),
-    [products],
+  const config = serviceConfig(SERVICE);
+  const categories = useMemo(() => productCategoriesFromProducts(products, config.categories, backendCategories), [products, config.categories, backendCategories]);
+  const categoryShelves = useMemo(
+    () => categories.map((category) => ({
+      category,
+      products: products.filter((product) => product.category.toLowerCase() === category.key.toLowerCase()),
+    })).filter((shelf) => shelf.products.length > 0),
+    [categories, products],
   );
   const popularMedicines = useMemo(() => {
     const sorted = [...products].sort(byRatingDesc);
     return sorted.slice(0, 12);
   }, [products]);
-
-  const config = serviceConfig(SERVICE);
 
   const handleSelectCategory = (c: HomeCategory) => {
     setCategory(SERVICE, c);
@@ -106,7 +89,7 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
   return (
     <View style={styles.container}>
       <GroceryCategoryGrid
-        categories={config.categories}
+        categories={categories}
         loading={loading}
         onSelectCategory={handleSelectCategory}
       />
@@ -131,29 +114,16 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
         onViewAll={handleViewAll}
       />
 
-      <GroceryHorizontalCarousel
-        title="Pain Relief & Cold & Flu"
-        products={painCold}
-        loading={loading}
-        accent={config.theme.primary}
-        onViewAll={handleViewAll}
-      />
-
-      <GroceryHorizontalCarousel
-        title="Health & Wellness"
-        products={vitaminsDiabetes}
-        loading={loading}
-        accent={config.theme.primary}
-        onViewAll={handleViewAll}
-      />
-
-      <GroceryHorizontalCarousel
-        title="Devices & First Aid"
-        products={devicesFirstAid}
-        loading={loading}
-        accent={config.theme.primary}
-        onViewAll={handleViewAll}
-      />
+      {categoryShelves.map(({ category, products: shelfProducts }) => (
+        <GroceryHorizontalCarousel
+          key={category.key}
+          title={category.label}
+          products={shelfProducts}
+          loading={loading}
+          accent={config.theme.primary}
+          onViewAll={handleViewAll}
+        />
+      ))}
 
       <View style={styles.brandsWrap}>
         <Text style={styles.brandsTitle}>Top medicine brands</Text>

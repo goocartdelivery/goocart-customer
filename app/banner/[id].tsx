@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { Icon } from "@/components/Icon";
 import { fetchBannerOffer } from "@/services/BannerService";
+import { mediaUrl } from "@/services/mediaUrl";
 import { BannerOfferDetail, BannerOfferProduct, CartLineItem } from "@/types";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { cartLineId, useCartStore } from "@/store/useCartStore";
@@ -252,7 +253,7 @@ export default function BannerOfferScreen() {
                   <View key={p.id} style={[styles.card, { width: cardWidth }]}>
                     <Pressable onPress={() => onView(p)} accessibilityRole="button" accessibilityLabel={`View ${p.name}`}>
                       {p.imageUrl ? (
-                        <Image source={{ uri: p.imageUrl }} style={[styles.image, { width: cardWidth, height: cardWidth * 0.75 }]} contentFit="cover" />
+                        <Image source={{ uri: mediaUrl(p.imageUrl) }} style={[styles.image, { width: cardWidth, height: cardWidth * 0.75 }]} contentFit="cover" />
                       ) : (
                         <View style={[styles.image, styles.imageEmpty, { width: cardWidth, height: cardWidth * 0.75 }]}>
                           <Text style={styles.imageLetter}>{p.name[0]}</Text>
@@ -342,7 +343,7 @@ export default function BannerOfferScreen() {
               </Pressable>
               <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
                 {viewing.imageUrl ? (
-                  <Image source={{ uri: viewing.imageUrl }} style={styles.detailImage} contentFit="cover" />
+                  <Image source={{ uri: mediaUrl(viewing.imageUrl) }} style={styles.detailImage} contentFit="cover" />
                 ) : (
                   <View style={[styles.detailImage, styles.imageEmpty]}>
                     <Text style={styles.imageLetter}>{viewing.name[0]}</Text>

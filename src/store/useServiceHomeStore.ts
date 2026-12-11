@@ -1,11 +1,12 @@
 import { create } from "zustand";
-import { serviceOrderService, ServiceOrder, ServiceProduct } from "@/services/ServiceOrderService";
+import { serviceOrderService, ServiceOrder, ServiceProduct, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { ServiceType } from "@/types";
 
 type LoadState = "idle" | "loading" | "loaded" | "error";
 
 type ServiceHomeState = {
   products: Partial<Record<ServiceType, ServiceProduct[]>>;
+  productCategories: Partial<Record<ServiceType, ServiceProductCategory[]>>;
   productsState: Partial<Record<ServiceType, LoadState>>;
   productsError: Partial<Record<ServiceType, string>>;
   loadProducts: (service: ServiceType, force?: boolean) => Promise<void>;
@@ -35,15 +36,20 @@ type ServiceHomeState = {
 // back and forth doesn't re-hit the API on every toggle (perf requirement).
 export const useServiceHomeStore = create<ServiceHomeState>((set, get) => ({
   products: {},
+  productCategories: {},
   productsState: {},
   productsError: {},
   loadProducts: async (service, force = false) => {
     if (get().productsState[service] === "loaded" && !force) return;
     set({ productsState: { ...get().productsState, [service]: "loading" } });
     try {
-      const rows = await serviceOrderService.products(service);
+      const [rows, categories] = await Promise.all([
+        serviceOrderService.products(service),
+        serviceOrderService.productCategories(service).catch(() => []),
+      ]);
       set({
         products: { ...get().products, [service]: rows },
+        productCategories: { ...get().productCategories, [service]: categories },
         productsState: { ...get().productsState, [service]: "loaded" },
         productsError: { ...get().productsError, [service]: undefined },
       });
@@ -143,6 +149,7 @@ export function matchesCategory(product: ServiceProduct, keywords: string[]): bo
 // consumers can use these in useEffect/useMemo without causing re-render
 // loops or dependency churn.
 const EMPTY_PRODUCTS: ServiceProduct[] = [];
+const EMPTY_PRODUCT_CATEGORIES: ServiceProductCategory[] = [];
 const EMPTY_CATEGORY_PRODUCTS: Record<string, ServiceProduct[]> = {};
 const EMPTY_QUANTITY: Record<string, number> = {};
 const EMPTY_FAVORITES: Record<string, boolean> = {};
@@ -150,6 +157,10 @@ const EMPTY_TRIPS: ServiceOrder[] = [];
 
 export function useServiceProducts(service: ServiceType): ServiceProduct[] {
   return useServiceHomeStore((s) => s.products[service] ?? EMPTY_PRODUCTS);
+}
+
+export function useServiceProductCategories(service: ServiceType): ServiceProductCategory[] {
+  return useServiceHomeStore((s) => s.productCategories[service] ?? EMPTY_PRODUCT_CATEGORIES);
 }
 
 export function useCategoryProducts(service: ServiceType, categoryKey: string): ServiceProduct[] {

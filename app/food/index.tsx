@@ -4,19 +4,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SearchBar } from "@/components/SearchBar";
-import { CategoryChip } from "@/components/CategoryChip";
+import { GroceryCategoryGrid } from "@/components/home/GroceryCategoryGrid";
 import { FilterChip } from "@/components/FilterChip";
 import { RestaurantCard } from "@/components/RestaurantCard";
 import { RestaurantCardSkeleton } from "@/components/SkeletonBlock";
 import { SectionHeader } from "@/components/SectionHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { FOOD_CATEGORIES } from "@/constants/foodCategories";
+import { foodCategoriesFromRestaurants } from "@/constants/foodCategories";
+import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { restaurantService } from "@/services/RestaurantService";
 import { colors, spacing, typography } from "@/theme";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { Restaurant } from "@/types";
+import type { HomeCategory } from "@/constants/serviceHome";
 
 type FilterKey = "rating" | "under30" | "veg" | "offers";
 
@@ -34,6 +36,7 @@ export default function FoodHomeScreen() {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [restaurants, setRestaurants] = useState<Restaurant[] | null>(null);
+  const [adminFoodCategories, setAdminFoodCategories] = useState<ServiceProductCategory[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -55,6 +58,14 @@ export default function FoodHomeScreen() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let cancelled = false;
+    serviceOrderService.productCategories("FOOD")
+      .then((rows) => { if (!cancelled) setAdminFoodCategories(rows); })
+      .catch(() => { if (!cancelled) setAdminFoodCategories([]); });
+    return () => { cancelled = true; };
+  }, []);
+
   const onRefresh = async () => {
     setRefreshing(true);
     await load();
@@ -70,6 +81,12 @@ export default function FoodHomeScreen() {
     });
   };
 
+  const categories = useMemo(() => foodCategoriesFromRestaurants(restaurants ?? [], adminFoodCategories), [restaurants, adminFoodCategories]);
+  const categoryCards: HomeCategory[] = useMemo(() => [
+    { key: "__all__", label: "All", emoji: "🍽️", accent: colors.primaryMuted, keywords: [] },
+    ...categories,
+  ], [categories]);
+
   const filtered = useMemo(() => {
     if (!restaurants) return [];
     let list = restaurants;
@@ -78,7 +95,7 @@ export default function FoodHomeScreen() {
       list = list.filter((r) => r.name.toLowerCase().includes(q) || r.cuisines.some((c) => c.toLowerCase().includes(q)));
     }
     if (activeCategory) {
-      const catName = FOOD_CATEGORIES.find((c) => c.id === activeCategory)?.name.toLowerCase() ?? "";
+      const catName = categories.find((c) => c.key === activeCategory)?.label.toLowerCase() ?? "";
       list = list.filter((r) => r.cuisines.some((c) => c.toLowerCase().includes(catName)) || r.name.toLowerCase().includes(catName));
     }
     if (filters.has("rating")) list = list.filter((r) => r.rating >= 4.0);
@@ -86,7 +103,7 @@ export default function FoodHomeScreen() {
     if (filters.has("veg")) list = list.filter((r) => r.vegOnly);
     if (filters.has("offers")) list = list.filter((r) => r.offers.length > 0);
     return list;
-  }, [restaurants, query, activeCategory, filters]);
+  }, [restaurants, query, activeCategory, filters, categories]);
 
   const topOffers = useMemo(() => (restaurants ?? []).filter((r) => r.offers.length > 0), [restaurants]);
   const topRated = useMemo(() => [...(restaurants ?? [])].filter((r) => r.rating >= 4.4).sort((a, b) => b.rating - a.rating), [restaurants]);
@@ -129,12 +146,12 @@ export default function FoodHomeScreen() {
             <SearchBar placeholder="Search dishes, restaurants or cuisines" value={query} onChangeText={setQuery} />
 
             <View>
-              <SectionHeader title="What's on your mind?" subtitle="Tap a craving to filter" />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
-                {FOOD_CATEGORIES.map((cat) => (
-                  <CategoryChip key={cat.id} name={cat.name} imageUrl={cat.imageUrl} active={activeCategory === cat.id} onPress={() => setActiveCategory(activeCategory === cat.id ? null : cat.id)} />
-                ))}
-              </ScrollView>
+              <GroceryCategoryGrid
+                categories={categoryCards}
+                loading={false}
+                selectedKey={activeCategory ?? "__all__"}
+                onSelectCategory={(category) => setActiveCategory(category.key === "__all__" || activeCategory === category.key ? null : category.key)}
+              />
             </View>
 
             <View>
@@ -209,7 +226,6 @@ function Carousel({ title, subtitle, restaurants, onPress }: { title: string; su
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { padding: spacing.xl, gap: spacing.lg },
-  categoryRow: { gap: spacing.md, paddingRight: spacing.xl },
   hScroll: { gap: spacing.md, paddingRight: spacing.xl },
   filterLabel: { ...typography.captionStrong, letterSpacing: 1, marginBottom: spacing.sm },
   filterRow: { gap: spacing.sm, paddingRight: spacing.xl },

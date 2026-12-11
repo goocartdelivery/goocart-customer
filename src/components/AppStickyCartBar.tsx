@@ -8,6 +8,7 @@ import { useStoreCartBill, useStoreCartItemCount, useStoreCartStore } from "@/st
 import { confirmAction } from "@/utils/confirm";
 import { colors, radius, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
+import { mediaUrl } from "@/services/mediaUrl";
 
 const TAB_BAR_CONTENT_HEIGHT = 64;
 /** Approximate height of one cart strip — used by ActiveOrderBar stacking. */
@@ -115,7 +116,7 @@ export function AppStickyCartBar() {
     confirmAction("Clear cart?", `Remove all items from ${hotelName}?`, () => clearFood(), "Clear");
   };
   const clearStoreCart = () => {
-    confirmAction("Clear store cart?", "Remove all Grocery, Vegetables, Mart and Medicine items?", () => clearStore(), "Clear");
+    confirmAction("Clear store cart?", "Remove all Grocery, Vegetables, Mart, Medicine and Meat items?", () => clearStore(), "Clear");
   };
 
   return (
@@ -175,7 +176,7 @@ function CartStrip({
         style={({ pressed }) => [styles.stripMain, pressed && styles.pressed]}
       >
         {thumbUrl ? (
-          <Image source={{ uri: thumbUrl }} style={styles.thumb} contentFit="cover" />
+          <Image source={{ uri: mediaUrl(thumbUrl) }} style={styles.thumb} contentFit="cover" />
         ) : (
           <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: accent }]}>
             <Text style={styles.thumbLetter}>{fallbackLetter}</Text>

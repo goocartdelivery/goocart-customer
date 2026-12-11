@@ -9,6 +9,7 @@ import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { useServiceFavorites, useServiceHomeStore } from "@/store/useServiceHomeStore";
 import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/useStoreCartStore";
 import { ServiceProduct } from "@/services/ServiceOrderService";
+import { formatProductCategoryLabel } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
 
 // The backend stores the service as a display string ("Grocery", "Vegetables",
@@ -18,6 +19,7 @@ const TYPE_BY_SERVICE: Record<string, ServiceType> = {
   Vegetables: "VEGETABLES",
   Mart: "MART",
   Medicine: "MEDICINE",
+  Meat: "MEAT",
 };
 
 function typeFor(service: string): ServiceType {
@@ -30,7 +32,7 @@ function categoryLabel(category: string, type: ServiceType): string {
     const match = group.find((c) => c.key === category);
     if (match) return match.label;
   }
-  return category.replace(/\b\w/g, (c) => c.toUpperCase());
+  return formatProductCategoryLabel(category);
 }
 
 // Full product detail in a slide-up sheet. Owns a single instance mounted at

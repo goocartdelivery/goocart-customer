@@ -1,26 +1,51 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
 import { HomeCategory, serviceConfig } from "@/constants/serviceHome";
-import { SERVICES } from "@/constants/services";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
+import { useBackendServicesStore } from "@/store/useBackendServicesStore";
 import { useCategorySelectionStore } from "@/store/useCategorySelectionStore";
+import { useServiceHomeStore, useServiceProducts, useServiceProductCategories } from "@/store/useServiceHomeStore";
+import { productCategoriesFromProducts } from "@/utils/productCategories";
 import { ServiceType } from "@/types";
-
-const BROWSE_SERVICES: ServiceType[] = ["FOOD", "GROCERY", "VEGETABLES", "MART", "MEDICINE"];
 
 export default function CategoriesScreen() {
   const active = useActiveServiceStore((s) => s.active);
   const setActive = useActiveServiceStore((s) => s.setActive);
   const setCategory = useCategorySelectionStore((s) => s.setCategory);
   const selection = useCategorySelectionStore((s) => s.selection);
+  const services = useBackendServicesStore((s) => s.services);
+  const servicesState = useBackendServicesStore((s) => s.state);
+  const loadServices = useBackendServicesStore((s) => s.loadServices);
 
-  const browseService = (BROWSE_SERVICES as ServiceType[]).includes(active) ? active : "FOOD";
+  const browseServices = services.filter((service) => serviceConfig(service.type).kind !== "job");
+  const browseService = browseServices.some((service) => service.type === active)
+    ? active
+    : browseServices[0]?.type ?? active;
   const config = serviceConfig(browseService);
-  const categories = config.categories;
+  const products = useServiceProducts(browseService);
+  const backendCategories = useServiceProductCategories(browseService);
+  const loadProducts = useServiceHomeStore((s) => s.loadProducts);
+
+  useEffect(() => { void loadServices(); }, [loadServices]);
+
+  useEffect(() => {
+    if (servicesState === "loaded" && browseServices.length && !browseServices.some((service) => service.type === active)) {
+      setActive(browseServices[0].type);
+    }
+  }, [active, browseServices, servicesState, setActive]);
+
+  useEffect(() => {
+    if (config.kind === "products") void loadProducts(browseService);
+  }, [browseService, config.kind, loadProducts]);
+
+  const categories = useMemo(
+    () => (config.kind === "products" ? productCategoriesFromProducts(products, config.categories, backendCategories) : config.categories),
+    [config, products, backendCategories],
+  );
 
   const selectedKey = useMemo(() => {
     if (selection?.service === browseService) return selection.category.key;
@@ -53,8 +78,8 @@ export default function CategoriesScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionLabel}>Service</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceRow}>
-          {BROWSE_SERVICES.map((type) => {
-            const svc = SERVICES.find((s) => s.type === type);
+          {browseServices.map((svc) => {
+            const type = svc.type;
             const selected = browseService === type;
             return (
               <Pressable
@@ -65,7 +90,7 @@ export default function CategoriesScreen() {
                 accessibilityState={{ selected }}
               >
                 <Text style={[styles.serviceChipText, selected && styles.serviceChipTextActive]}>
-                  {svc?.label ?? type}
+                  {svc.label}
                 </Text>
               </Pressable>
             );
@@ -120,7 +145,7 @@ export default function CategoriesScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1, backgroundColor: colors.background },
   header: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,

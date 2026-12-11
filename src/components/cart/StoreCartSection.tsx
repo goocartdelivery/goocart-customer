@@ -10,6 +10,7 @@ const SERVICE_LABEL: Record<StoreCartLineItem["service"], string> = {
   VEGETABLES: "Veg",
   MART: "Mart",
   MEDICINE: "Medicine",
+  MEAT: "Meat",
 };
 
 const SERVICE_COLOR: Record<StoreCartLineItem["service"], string> = {
@@ -17,6 +18,7 @@ const SERVICE_COLOR: Record<StoreCartLineItem["service"], string> = {
   VEGETABLES: colors.success,
   MART: "#0369A1",
   MEDICINE: "#0E9F6E",
+  MEAT: "#B42318",
 };
 
 type Props = {
@@ -43,7 +45,7 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
       </View>
 
       <View style={styles.chips}>
-        {(["GROCERY", "VEGETABLES", "MART", "MEDICINE"] as const).map((s) => {
+        {(["GROCERY", "VEGETABLES", "MART", "MEDICINE", "MEAT"] as const).map((s) => {
           const count = items.filter((i) => i.service === s).reduce((sum, i) => sum + i.quantity, 0);
           if (count === 0) return null;
           return (

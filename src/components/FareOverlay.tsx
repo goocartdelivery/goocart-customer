@@ -11,6 +11,7 @@ type Props = {
   perKm: number;
   platformFee: number;
   total: number;
+  serviceLabel?: string;
   onBook: () => void;
   booking: boolean;
 };
@@ -23,6 +24,7 @@ export function FareOverlay({
   perKm,
   platformFee,
   total,
+  serviceLabel = "Bike Taxi",
   onBook,
   booking,
 }: Props) {
@@ -40,8 +42,7 @@ export function FareOverlay({
 
       <View style={styles.distanceRow}>
         <Text style={typography.caption}>{distanceKm} km</Text>
-        <Text style={typography.caption}>•</Text>
-        <Text style={typography.caption}>~{Math.round(distanceKm * 3)} min</Text>
+        <Text style={styles.distanceHint}>estimated route distance</Text>
       </View>
 
       <View style={styles.breakdown}>
@@ -65,7 +66,7 @@ export function FareOverlay({
       </View>
 
       <PrimaryButton
-        label={booking ? "Booking…" : "Book Bike Taxi"}
+        label={booking ? "Booking…" : `Book ${serviceLabel}`}
         onPress={onBook}
         disabled={booking}
       />
@@ -107,6 +108,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
+  distanceHint: { ...typography.caption, color: colors.muted },
   breakdown: {
     gap: spacing.xs,
     marginTop: spacing.xs,
