@@ -4,7 +4,7 @@ export type ServiceProduct = { id:string; service:string; vendorId:string; vendo
 export type ServicePricing = { service:string; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 export type ServiceOrderPartner = { id:string; name:string|null; photoUrl?:string|null; vehicleType?:string|null; vehicleNumber?:string|null; partnerRating?:number|null };
 export type ServiceOrder = { id:string; reference:string; service:string; vendorName:string; status:string; total:number; details:Record<string,unknown>; partner:ServiceOrderPartner|null; createdAt:string; updatedAt:string };
-export type FarePreview = { distanceKm:number; baseFare:number; perKm:number; platformFee:number; fare:number; total:number };
+export type FarePreview = { distanceKm:number; baseFare:number; perKm:number; platformFee:number; fare:number; regularTotal:number; total:number; firstRidePromo?:{eligible:boolean;applied:boolean;total:number|null;maxDistanceKm:number;discount:number;label:string|null} };
 
 export const serviceOrderService = {
   async products(key:string, opts?: { category?: string }) {

@@ -224,7 +224,9 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
           baseFare={preview!.baseFare}
           perKm={preview!.perKm}
           platformFee={preview!.platformFee}
+          regularTotal={preview!.regularTotal}
           total={preview!.total}
+          firstRidePromo={preview!.firstRidePromo?.applied ? preview!.firstRidePromo : undefined}
           onBook={() => void book()}
           booking={booking}
         />

@@ -202,6 +202,7 @@ export default function OrderDetailsScreen() {
                       {item.selectedAddons.map((a) => `+ ${a.name}`).join(" · ")}
                     </Text>
                   ) : null}
+                  {item.isFreeGift ? <Text style={styles.muted}>FREE GIFT</Text> : null}
                 </View>
                 <Text style={typography.bodyStrong}>₹{item.lineTotal}</Text>
               </View>

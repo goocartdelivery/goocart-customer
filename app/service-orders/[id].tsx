@@ -94,6 +94,7 @@ export default function ServiceOrderTrackingScreen() {
   const pickup = String(order.details.pickup ?? "");
   const drop = String(order.details.drop ?? "");
   const distanceKm = order.details.distanceKm;
+  const firstRidePromo = (order.details.firstRidePromo ?? null) as { applied?: boolean; discount?: number; chargedTotal?: number; standardTotal?: number } | null;
   const items: { name?: string; quantity?: number; price?: number }[] = Array.isArray(order.details.items)
     ? (order.details.items as { name?: string; quantity?: number; price?: number }[])
     : [];
@@ -148,6 +149,7 @@ export default function ServiceOrderTrackingScreen() {
                   </View>
                 ) : null}
                 {typeof distanceKm === "number" ? <Text style={styles.muted}>{distanceKm} km trip</Text> : null}
+                {isRide && firstRidePromo?.applied ? <View style={styles.promoLine}><Text style={typography.bodyStrong}>First ride offer</Text><Text style={styles.promoAmount}>−₹{Number(firstRidePromo.discount ?? 0)}</Text></View> : null}
               </Section>
             ) : null}
 
@@ -264,6 +266,8 @@ const styles = StyleSheet.create({
   locDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary, marginTop: 3 },
   locDotEnd: { backgroundColor: colors.success },
   locText: { ...typography.body, flex: 1 },
+  promoLine: { flexDirection: "row", justifyContent: "space-between", backgroundColor: "#EAF8EF", borderRadius: radius.md, padding: spacing.md, marginTop: spacing.xs },
+  promoAmount: { ...typography.bodyStrong, color: colors.success },
   itemRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   partnerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.xs },
   partnerAvatar: { width: 46, height: 46, borderRadius: 12 },

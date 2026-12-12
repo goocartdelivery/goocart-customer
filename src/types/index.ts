@@ -125,6 +125,7 @@ export type CartLineItem = {
   lineTotal: number;
   selectedVariant?: SelectedVariant;
   selectedAddons: SelectedAddon[];
+  isFreeGift?: boolean;
 };
 
 export const DELIVERY_INSTRUCTIONS = ["Don't ring bell", "Leave at door", "Call on arrival", "Avoid plastic cutlery"] as const;
@@ -198,7 +199,7 @@ export type Coupon = {
 
 // --- Home banners -----------------------------------------------------
 
-export type BannerDealType = "NONE" | "PERCENT_OFF" | "FLAT_OFF" | "FIXED_PRICE" | "FREE_DELIVERY" | "BUY_X_GET_Y";
+export type BannerDealType = "NONE" | "PERCENT_OFF" | "FLAT_OFF" | "FIXED_PRICE" | "FREE_DELIVERY" | "BUY_X_GET_Y" | "FOOD_GIFT_TIERS";
 
 export type Banner = {
   id: string;
