@@ -13,9 +13,7 @@ import { clearLegacyUser, clearToken, migrateLegacyToken, readLegacyUser, readTo
 import { firebaseSignOut } from "@/services/firebaseAuth";
 import {
   clearPendingMsg91Otp,
-  confirmMsg91Otp,
   getPendingMsg91AccessToken,
-  getPendingMsg91Phone,
   normalizeMsg91Phone,
   retryMsg91Otp,
   sendMsg91Otp,
@@ -86,59 +84,29 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   requestOtp: async (identifier) => {
     try {
-      const phone = normalizeMsg91Phone(identifier);
-      // Same number + existing reqId → MSG91 retry channel; otherwise fresh send.
-      if (getPendingMsg91Phone() === phone) {
-        try {
-          await retryMsg91Otp();
-          return { delivered: true, message: "Verification code resent via SMS" };
-        } catch {
-          // Fall through to a fresh send.
-        }
-      }
       const result = await sendMsg91Otp(identifier);
-      return {
-        delivered: result.delivered,
-        message: result.message,
-        invisibleVerified: Boolean(result.invisibleVerified),
-      };
+      return { delivered: result.delivered, message: result.message };
     } catch (e: any) {
       if (e instanceof ApiError) throw new Error(e.message);
       throw e;
     }
   },
 
-  verifyOtp: async (_identifier, _purpose, code, name) => {
-    let accessToken: string;
-    let phone: string;
-    try {
-      // Invisible OTP may already have an access-token; confirmMsg91Otp handles that.
-      const confirmed = await confirmMsg91Otp(code);
-      accessToken = confirmed.accessToken;
-      phone = confirmed.phone;
-    } catch (e: any) {
-      throw e instanceof Error ? e : new Error("That code is incorrect or has expired.");
-    }
-
+  verifyOtp: async (identifier, _purpose, code, name) => {
+    const phone = normalizeMsg91Phone(identifier);
     let data: TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string };
     try {
-      data = await apiPostWithToken<TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string }>(
-        "/api/v1/auth/msg91",
-        accessToken,
-        {
-          app: "customer",
-          ...(name && name.trim().length >= 2 ? { name: name.trim() } : {}),
-        },
+      data = await apiPost<TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string }>(
+        "/api/v1/auth/msg91/verify",
+        { phone, otp: code.trim(), app: "customer", ...(name && name.trim().length >= 2 ? { name: name.trim() } : {}) },
       );
     } catch (err: any) {
-      if (err instanceof ApiError) {
-        throw new Error(err.message || "That code is incorrect or has expired.");
-      }
+      if (err instanceof ApiError) throw new Error(err.message || "That code is incorrect or has expired.");
       throw err;
     }
 
     if (data.newUser) {
-      setPendingMsg91AccessToken(data.accessToken || accessToken);
+      setPendingMsg91AccessToken(data.accessToken || null);
       const err = new Error("NEW_USER") as Error & { phone?: string };
       err.phone = data.phone || phone;
       throw err;
