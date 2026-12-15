@@ -19,41 +19,51 @@ export type StoreProductRef = {
   name: string;
   imageUrl?: string | null;
   price: number;
+  variantId?: string;
+  variantName?: string;
+  unit?: string | null;
   prescriptionRequired?: boolean;
 };
 
 // Backend `Product.service` is title-cased ("Grocery"); the frontend ServiceType
 // is upper-cased ("GROCERY"). Normalise once so a line never depends on the
 // source casing of the product feed.
-export function normalizeStoreService(service: string): "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "OTHER" {
+export function normalizeStoreService(service: string): "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT" | "OTHER" {
   const key = service.trim().toUpperCase();
   if (key === "GROCERY" || key === "GRO") return "GROCERY";
   if (key === "VEGETABLES" || key === "VEGETABLE" || key === "VEG") return "VEGETABLES";
   if (key === "MART") return "MART";
   if (key === "MEDICINE" || key === "MED") return "MEDICINE";
+  if (key === "MEAT") return "MEAT";
   return "OTHER";
 }
 
-function storeLineId(productId: string): string {
-  return `store|${productId}`;
+function storeLineId(productId: string, variantId?: string): string {
+  return `store|${productId}${variantId ? `|${variantId}` : ""}`;
+}
+
+function comboStoreLineId(bannerId: string, productId: string, variantId?: string): string {
+  return `store|combo|${bannerId}|${productId}${variantId ? `|${variantId}` : ""}`;
 }
 
 // Maps a backend ServiceProduct onto a StoreProductRef so any store product
 // screen (Grocery/Veg/Mart/Medicine) can hand it straight to the shared store
 // cart. The prescription flag travels with the line so Rx products stay tagged
 // even after a re-add.
-export function storeProductRef(p: { id: string; service: string; name: string; imageUrl?: string | null; price: number; prescriptionRequired?: boolean }): StoreProductRef {
-  return { productId: p.id, service: p.service, name: p.name, imageUrl: p.imageUrl, price: p.price, prescriptionRequired: p.prescriptionRequired ?? false };
+export function storeProductRef(p: { id: string; service: string; name: string; imageUrl?: string | null; price: number; variantId?: string; variantName?: string; unit?: string | null; prescriptionRequired?: boolean }): StoreProductRef {
+  return { productId: p.id, service: p.service, name: p.name, imageUrl: p.imageUrl, price: p.price, variantId: p.variantId, variantName: p.variantName, unit: p.unit, prescriptionRequired: p.prescriptionRequired ?? false };
 }
 
 type StoreCartState = {
   items: StoreCartLineItem[];
   couponCode: string | null;
   tip: number;
+  comboPack: { bannerId: string; price: number; productIds: string[] } | null;
   /** Attribution for first-N banner offers — sent with store checkout. */
   bannerId: string | null;
 
   addItem: (product: StoreProductRef) => void;
+  addComboPack: (products: StoreProductRef[], bannerId: string, price: number) => void;
   updateQty: (lineId: string, delta: number) => void;
   removeLine: (lineId: string) => void;
   applyCoupon: (code: string) => void;
@@ -67,7 +77,7 @@ type StoreCartState = {
 function persist(state: StoreCartState) {
   void AsyncStorage.setItem(
     userStorageKey(STORAGE_BASE),
-    JSON.stringify({ items: state.items, couponCode: state.couponCode, tip: state.tip, bannerId: state.bannerId }),
+    JSON.stringify({ items: state.items, couponCode: state.couponCode, tip: state.tip, bannerId: state.bannerId, comboPack: state.comboPack }),
   );
 }
 
@@ -76,12 +86,14 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
   couponCode: null,
   tip: 0,
   bannerId: null,
+  comboPack: null,
 
   addItem: (product) => {
     const service = normalizeStoreService(product.service);
     if (service === "OTHER") return;
-    const lineId = storeLineId(product.productId);
+    const lineId = storeLineId(product.productId, product.variantId);
     const existing = get().items.find((i) => i.lineId === lineId);
+    if (existing?.comboPackId) return;
     const items = existing
       ? get().items.map((i) =>
           i.lineId === lineId
@@ -93,6 +105,9 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
           {
             lineId,
             productId: product.productId,
+            variantId: product.variantId,
+            variantName: product.variantName,
+            unit: product.unit,
             service,
             name: product.name,
             imageUrl: product.imageUrl ?? null,
@@ -106,7 +121,39 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     persist(get());
   },
 
+  addComboPack: (products, bannerId, price) => {
+    const state = get();
+    const selected = products.filter((product) => normalizeStoreService(product.service) !== "OTHER");
+    if (selected.length !== 15) return;
+    // A combo has its own cart lines. Keep separately purchased vegetables
+    // untouched so the customer can add extra quantities outside the pack.
+    const packItems = state.items.filter((item) => !item.comboPackId);
+    for (const product of selected) {
+      const service = normalizeStoreService(product.service);
+      const lineId = comboStoreLineId(bannerId, product.productId, product.variantId);
+      const comboLine: StoreCartLineItem = {
+        lineId,
+        productId: product.productId,
+        variantId: product.variantId,
+        variantName: product.variantName,
+        unit: product.unit,
+        service: service as StoreCartLineItem["service"],
+        name: product.name,
+        imageUrl: product.imageUrl ?? null,
+        quantity: 1,
+        unitPrice: product.price,
+        lineTotal: product.price,
+        prescriptionRequired: product.prescriptionRequired ?? false,
+        comboPackId: bannerId,
+      };
+      packItems.push(comboLine);
+    }
+    set({ items: packItems, bannerId, comboPack: { bannerId, price: Math.max(0, price), productIds: selected.map((product) => product.productId) } });
+    persist(get());
+  },
+
   updateQty: (lineId, delta) => {
+    if (get().items.find((item) => item.lineId === lineId)?.comboPackId) return;
     const items = get()
       .items.map((i) =>
         i.lineId === lineId
@@ -119,6 +166,7 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
   },
 
   removeLine: (lineId) => {
+    if (get().items.find((item) => item.lineId === lineId)?.comboPackId) return;
     const items = get().items.filter((i) => i.lineId !== lineId);
     set({ items, couponCode: items.length ? get().couponCode : null });
     persist(get());
@@ -141,7 +189,7 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     persist(get());
   },
   clear: () => {
-    set({ items: [], couponCode: null, tip: 0, bannerId: null });
+    set({ items: [], couponCode: null, tip: 0, bannerId: null, comboPack: null });
     void AsyncStorage.removeItem(userStorageKey(STORAGE_BASE));
   },
 
@@ -149,8 +197,13 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     try {
       const raw = await AsyncStorage.getItem(userStorageKey(STORAGE_BASE));
       if (!raw) return;
-      const saved = JSON.parse(raw) as { items?: StoreCartLineItem[]; couponCode?: string | null; tip?: number; bannerId?: string | null };
-      set({ items: saved.items ?? [], couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0, bannerId: saved.bannerId ?? null });
+      const saved = JSON.parse(raw) as { items?: StoreCartLineItem[]; couponCode?: string | null; tip?: number; bannerId?: string | null; comboPack?: StoreCartState["comboPack"] };
+      const items = (saved.items ?? []).map((item) =>
+        item.comboPackId && item.lineId === storeLineId(item.productId)
+          ? { ...item, lineId: comboStoreLineId(item.comboPackId, item.productId, item.variantId) }
+          : item,
+      );
+      set({ items, couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0, bannerId: saved.bannerId ?? null, comboPack: saved.comboPack ?? null });
     } catch {
       // A corrupt store cart is discarded rather than blocking app start.
     }
@@ -162,19 +215,25 @@ export function useStoreCartItemCount(): number {
   return useMemo(() => items.reduce((sum, i) => sum + i.quantity, 0), [items]);
 }
 
-// Client-side estimate that mirrors the backend store-order bill exactly
-// (itemTotal + delivery + platform + taxes + tip). The server re-derives the
-// authoritative total at order time; stores carry no coupons/offers today.
+// Client-side estimate includes the fixed-price banner pack discount. The
+// server re-derives the authoritative total at order time.
 export function useStoreCartBill(): StoreCartBill {
   const items = useStoreCartStore((s) => s.items);
   const tip = useStoreCartStore((s) => s.tip);
+  const comboPack = useStoreCartStore((s) => s.comboPack);
   const settings = usePricingStore((s) => s.settings);
   return useMemo(() => {
     const itemTotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+    const comboItems = comboPack
+      ? items.filter((item) => comboPack.productIds.includes(item.productId) && item.comboPackId === comboPack.bannerId && item.quantity === 1)
+      : [];
+    const comboGross = comboItems.length === 15 ? comboItems.reduce((sum, item) => sum + item.lineTotal, 0) : 0;
+    const couponDiscount = comboGross > 0 ? Math.max(0, comboGross - comboPack!.price) : 0;
+    const payableItems = Math.max(0, itemTotal - couponDiscount);
     const deliveryFee = settings.deliveryFee;
     const platformFee = settings.platformFee;
-    const taxes = Math.round((itemTotal * settings.taxRatePercent) / 100);
-    const total = itemTotal + deliveryFee + platformFee + taxes + tip;
-    return { itemTotal, couponDiscount: 0, deliveryFee, platformFee, taxes, tip, total };
-  }, [items, tip, settings]);
+    const taxes = Math.round((payableItems * settings.taxRatePercent) / 100);
+    const total = payableItems + deliveryFee + platformFee + taxes + tip;
+    return { itemTotal, couponDiscount, deliveryFee, platformFee, taxes, tip, total };
+  }, [items, comboPack, tip, settings]);
 }

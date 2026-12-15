@@ -45,7 +45,7 @@ export function ProductSection({ config, category }: { config: ServiceConfig; ca
     [products, category],
   );
 
-  const qtyFor = (productId: string) => storeItems.find((i) => i.productId === productId)?.quantity ?? 0;
+  const qtyFor = (productId: string) => storeItems.filter((i) => i.productId === productId && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
 
   return (
     <View style={styles.section}>
@@ -68,7 +68,7 @@ export function ProductSection({ config, category }: { config: ServiceConfig; ca
               product={p}
               cardWidth={cardWidth}
               qty={qtyFor(p.id)}
-              onInc={() => addItem(storeProductRef(p))}
+              onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
               onDec={() => {
                 const line = storeItems.find((i) => i.productId === p.id);
                 if (line) updateQty(line.lineId, -1);
@@ -106,8 +106,10 @@ function ProductCard({
   onToggleFav: () => void;
   accent: string;
 }) {
+  const inStock = product.stock > 0;
+  const atLimit = qty >= product.stock;
   return (
-    <View style={[styles.card, { width: cardWidth }]}>
+    <View style={[styles.card, { width: cardWidth }, !inStock && styles.cardUnavailable]}>
       <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`View ${product.name}`}>
         <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.cardImage} contentFit="cover" />
         <Pressable style={styles.favBtn} onPress={onToggleFav} hitSlop={8} accessibilityLabel={favorite ? "Remove from favorites" : "Add to favorites"}>
@@ -127,12 +129,13 @@ function ProductCard({
           <Text style={styles.cardDesc} numberOfLines={1}>
             {product.vendorName} • {product.description || product.eta}
           </Text>
+          {product.variants?.length ? <Text style={styles.cardDesc} numberOfLines={2}>{product.variants.map((variant) => `${variant.unit || variant.name} ₹${variant.price}`).join(" · ")}</Text> : null}
         </Pressable>
         <View style={styles.cardPriceRow}>
-          <Text style={[styles.cardPrice, { color: accent }]}>₹{product.price}</Text>
+          <Text style={[styles.cardPrice, { color: accent }]}>₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
           {qty === 0 ? (
-            <Pressable style={[styles.addBtn, { borderColor: accent }]} onPress={onInc} accessibilityRole="button" hitSlop={4}>
-              <Text style={[styles.addBtnText, { color: accent }]}>ADD</Text>
+            <Pressable style={[styles.addBtn, { borderColor: inStock ? accent : colors.border }]} onPress={onInc} disabled={!inStock} accessibilityRole="button" hitSlop={4}>
+              <Text style={[styles.addBtnText, { color: inStock ? accent : colors.muted }]}>{inStock ? "ADD" : "SOLD OUT"}</Text>
             </Pressable>
           ) : (
             <View style={[styles.qtyRow, { borderColor: accent }]}>
@@ -140,13 +143,13 @@ function ProductCard({
                 <Icon name="minus" size={15} color={accent} />
               </Pressable>
               <Text style={styles.qtyValue}>{qty}</Text>
-              <Pressable onPress={onInc} hitSlop={8} accessibilityRole="button" style={styles.qtyBtn}>
-                <Icon name="plus" size={15} color={accent} />
+              <Pressable onPress={onInc} disabled={atLimit} hitSlop={8} accessibilityRole="button" style={styles.qtyBtn}>
+                <Icon name="plus" size={15} color={atLimit ? colors.muted : accent} />
               </Pressable>
             </View>
           )}
         </View>
-        <Text style={styles.cardStock}>In stock</Text>
+        <Text style={[styles.cardStock, !inStock && styles.cardSoldOut]}>{!inStock ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : "In stock"}</Text>
       </View>
     </View>
   );
@@ -203,6 +206,8 @@ const styles = StyleSheet.create({
   qtyBtn: { paddingHorizontal: 3, paddingVertical: 2 },
   qtyValue: { fontWeight: "800", fontSize: 13 },
   cardStock: { ...typography.caption, color: colors.success, fontSize: 10 },
+  cardSoldOut: { color: colors.error },
+  cardUnavailable: { opacity: 0.78 },
   rxBadge: {
     position: "absolute",
     left: 6,

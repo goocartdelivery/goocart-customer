@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { Icon } from "@/components/Icon";
 import { fetchBannerOffer } from "@/services/BannerService";
+import { mediaUrl } from "@/services/mediaUrl";
 import { BannerOfferDetail, BannerOfferProduct, CartLineItem } from "@/types";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { cartLineId, useCartStore } from "@/store/useCartStore";
@@ -27,8 +28,11 @@ function toServiceProduct(p: BannerOfferProduct): ServiceProduct {
     description: p.description ?? "",
     imageUrl: p.imageUrl,
     price: p.price,
+    basePrice: p.basePrice,
     mrp: p.mrp,
     unit: p.unit,
+    variants: p.variants,
+    comboPrice: p.comboPrice,
     category: p.category ?? "",
     prescriptionRequired: Boolean(p.prescriptionRequired),
     stock: p.stock ?? 99,
@@ -66,9 +70,12 @@ export default function BannerOfferScreen() {
   const [pendingReplace, setPendingReplace] = useState<BannerOfferProduct | null>(null);
   const [viewing, setViewing] = useState<BannerOfferProduct | null>(null);
   const [toast, setToast] = useState("");
+  const [selectedComboIds, setSelectedComboIds] = useState<string[]>([]);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<Record<string, string>>({});
 
   const addStoreItem = useStoreCartStore((s) => s.addItem);
   const setStoreBannerId = useStoreCartStore((s) => s.setBannerId);
+  const addStoreComboPack = useStoreCartStore((s) => s.addComboPack);
   const storeItems = useStoreCartStore((s) => s.items);
   const updateStoreQty = useStoreCartStore((s) => s.updateQty);
 
@@ -85,6 +92,28 @@ export default function BannerOfferScreen() {
     if (String(data.banner.service ?? "").trim().toUpperCase() === "FOOD") return true;
     return data.products.some(isOfferFoodItem);
   }, [data]);
+
+  // The vegetables combo is a fixed 15-variety pack. Customers choose one of
+  // each item; the running MRP estimate and savings update as they build it.
+  const isVegetableCombo = useMemo(() => {
+    if (!data || isFoodBanner) return false;
+    const copy = `${data.banner.title} ${data.banner.subtitle} ${data.banner.dealLabel ?? ""}`.toLowerCase();
+    return String(data.banner.service).toUpperCase() === "VEGETABLES" && /combo|15\s*(variet|veg)/i.test(copy);
+  }, [data, isFoodBanner]);
+  const comboProducts = useMemo(() => data?.products.filter((p) => !isOfferFoodItem(p)) ?? [], [data]);
+  const comboPrice = useMemo(() => {
+    if (data?.banner.dealType === "FIXED_PRICE" && Number(data.banner.dealValue) > 0) return Number(data.banner.dealValue);
+    const copy = `${data?.banner.title ?? ""} ${data?.banner.subtitle ?? ""} ${data?.banner.dealLabel ?? ""}`;
+    const match = copy.match(/(?:₹|rs\.?\s*)\s*(\d+(?:\.\d+)?)/i);
+    return match ? Number(match[1]) : 0;
+  }, [data]);
+  const selectedComboProducts = useMemo(
+    () => comboProducts.filter((p) => selectedComboIds.includes(p.id)),
+    [comboProducts, selectedComboIds],
+  );
+  const comboComplete = selectedComboIds.length === 15;
+  const selectedOption = (p: BannerOfferProduct) => p.variants?.find((v) => v.key === selectedVariantIds[p.id]) ?? p.variants?.[0];
+  const storeRef = (p: BannerOfferProduct) => { const option = selectedOption(p); return storeProductRef({ ...p, price: option?.price ?? p.price, ...(option ? { variantId: option.key, variantName: option.name, unit: option.unit || option.name } : {}) }); };
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -119,7 +148,7 @@ export default function BannerOfferScreen() {
     void load();
   }, [load]);
 
-  const storeQty = (productId: string) => storeItems.find((i) => i.productId === productId)?.quantity ?? 0;
+  const storeQty = (productId: string) => storeItems.filter((i) => i.productId === productId && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
   const foodQty = (foodItemId: string) => foodItems.filter((i) => i.foodItemId === foodItemId).reduce((sum, i) => sum + i.quantity, 0);
 
   const toFoodLine = (p: BannerOfferProduct): CartLineItem => ({
@@ -168,13 +197,31 @@ export default function BannerOfferScreen() {
       addFood(p);
       return;
     }
-    addStoreItem(storeProductRef(p));
+    addStoreItem(storeRef(p));
     showToast(`Added ${p.name}`);
   };
 
   const onAdd = (p: BannerOfferProduct) => {
     if (isFoodBanner || isOfferFoodItem(p)) addFood(p);
     else addStore(p);
+  };
+
+  const toggleComboProduct = (product: BannerOfferProduct) => {
+    if (selectedComboIds.includes(product.id)) {
+      setSelectedComboIds((current) => current.filter((productId) => productId !== product.id));
+      return;
+    }
+    if (selectedComboIds.length >= 15) {
+      showToast("This combo allows 15 varieties, one of each.");
+      return;
+    }
+    setSelectedComboIds((current) => [...current, product.id]);
+  };
+
+  const addVegetableCombo = () => {
+    if (!data || !comboComplete) return;
+    addStoreComboPack(selectedComboProducts.map(storeRef), data.banner.id, comboPrice);
+    showToast("15 vegetables added to your cart.");
   };
 
   /** Card tap opens a single-item view; Add button still adds to cart. */
@@ -244,15 +291,36 @@ export default function BannerOfferScreen() {
             {isFoodBanner ? (
               <Text style={styles.hint}>Food offers are one restaurant at a time — switching restaurants replaces your cart.</Text>
             ) : null}
+            {isVegetableCombo ? (
+              <View style={styles.comboSummary}>
+                <View style={styles.comboProgressRow}>
+                  <Text style={styles.comboTitle}>Build your 15 vegetable combo</Text>
+                  <Text style={styles.comboProgress}>{selectedComboIds.length}/15</Text>
+                </View>
+                <Text style={styles.comboHint}>Select one of each variety. Your estimate updates as you choose.</Text>
+                <View style={styles.comboPriceRow}>
+                  <Text style={styles.comboMeta}>15 item combo price</Text>
+                  <Text style={styles.comboAmount}>₹{Math.round(comboPrice)}</Text>
+                </View>
+                {!comboComplete ? <Text style={styles.comboHint}>Complete all 15 selections to add the combo to your cart.</Text> : null}
+                {comboProducts.length < 15 ? (
+                  <Text style={styles.comboError}>This offer currently has only {comboProducts.length} vegetables. Please try again later.</Text>
+                ) : null}
+              </View>
+            ) : null}
             <View style={styles.grid}>
-              {data.products.map((p) => {
+              {(isVegetableCombo ? comboProducts : data.products).map((p) => {
                 const food = isFoodBanner || isOfferFoodItem(p);
                 const qty = food ? foodQty(p.id) : storeQty(p.id);
                 return (
                   <View key={p.id} style={[styles.card, { width: cardWidth }]}>
-                    <Pressable onPress={() => onView(p)} accessibilityRole="button" accessibilityLabel={`View ${p.name}`}>
+                    <Pressable
+                      onPress={() => (isVegetableCombo ? toggleComboProduct(p) : onView(p))}
+                      accessibilityRole="button"
+                      accessibilityLabel={isVegetableCombo ? `Select one ${p.name}` : `View ${p.name}`}
+                    >
                       {p.imageUrl ? (
-                        <Image source={{ uri: p.imageUrl }} style={[styles.image, { width: cardWidth, height: cardWidth * 0.75 }]} contentFit="cover" />
+                        <Image source={{ uri: mediaUrl(p.imageUrl) }} style={[styles.image, { width: cardWidth, height: cardWidth * 0.75 }]} contentFit="cover" />
                       ) : (
                         <View style={[styles.image, styles.imageEmpty, { width: cardWidth, height: cardWidth * 0.75 }]}>
                           <Text style={styles.imageLetter}>{p.name[0]}</Text>
@@ -266,9 +334,21 @@ export default function BannerOfferScreen() {
                           {p.restaurantName || p.vendorName}
                         </Text>
                       ) : null}
-                      <Text style={styles.price}>₹{Math.round(p.price)}</Text>
+                      {!isVegetableCombo ? <Text style={styles.price}>₹{Math.round(selectedOption(p)?.price ?? p.price)}{selectedOption(p)?.unit || selectedOption(p)?.name ? ` / ${selectedOption(p)?.unit || selectedOption(p)?.name}` : p.unit ? ` / ${p.unit}` : ""}</Text> : null}
                     </Pressable>
-                    <View style={styles.qtyRow}>
+                    {p.variants?.length ? <View style={styles.qtyRow}>{p.variants.map((variant) => <Pressable key={variant.key} style={[styles.qtyBtn, (selectedVariantIds[p.id] ?? p.variants?.[0]?.key) === variant.key && styles.comboSelectedBtn]} onPress={() => setSelectedVariantIds((current) => ({ ...current, [p.id]: variant.key }))}><Text style={styles.addBtnText}>{variant.unit || variant.name} · ₹{Math.round(variant.price)}</Text></Pressable>)}</View> : null}
+                    {isVegetableCombo ? (
+                      <View style={styles.qtyRow}>
+                        <Pressable
+                          style={[styles.addBtn, selectedComboIds.includes(p.id) && styles.comboSelectedBtn]}
+                          onPress={() => toggleComboProduct(p)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selectedComboIds.includes(p.id) }}
+                        >
+                          <Text style={styles.addBtnText}>{selectedComboIds.includes(p.id) ? "✓ Selected · 1" : "Select · 1"}</Text>
+                        </Pressable>
+                      </View>
+                    ) : <View style={styles.qtyRow}>
                       {qty > 0 ? (
                         <>
                           <Pressable
@@ -278,7 +358,9 @@ export default function BannerOfferScreen() {
                                 const line = foodItems.find((i) => i.foodItemId === p.id);
                                 if (line) updateFoodQty(line.lineId, -1);
                               } else {
-                                updateStoreQty(`store|${p.id}`, -1);
+                                const variant = selectedOption(p);
+                                const line = storeItems.find((i) => i.productId === p.id && !i.comboPackId && i.variantId === variant?.key);
+                                if (line) updateStoreQty(line.lineId, -1);
                               }
                             }}
                             accessibilityRole="button"
@@ -295,7 +377,7 @@ export default function BannerOfferScreen() {
                           <Text style={styles.addBtnText}>Add</Text>
                         </Pressable>
                       )}
-                    </View>
+                    </View>}
                   </View>
                 );
               })}
@@ -303,6 +385,27 @@ export default function BannerOfferScreen() {
           </>
         )}
       </ScrollView>
+
+      {isVegetableCombo && !loading && !error && !soldOut ? (
+        <View style={styles.comboFooter}>
+          <View style={styles.comboFooterText}>
+            <Text style={styles.comboFooterTitle}>{comboComplete ? `Combo · ₹${Math.round(comboPrice)}` : `${selectedComboIds.length} of 15 selected`}</Text>
+            <Text style={styles.comboFooterSub}>
+              {comboComplete
+                ? "15 varieties selected"
+                : "Select one quantity for each variety"}
+            </Text>
+          </View>
+          <Pressable
+            style={[styles.comboContinue, (!comboComplete || comboProducts.length < 15) && styles.comboContinueDisabled]}
+            disabled={!comboComplete || comboProducts.length < 15}
+            onPress={addVegetableCombo}
+            accessibilityRole="button"
+          >
+            <Text style={styles.comboContinueText}>Add combo to cart</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {pendingReplace ? (
         <View style={styles.replaceOverlay}>
@@ -342,7 +445,7 @@ export default function BannerOfferScreen() {
               </Pressable>
               <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
                 {viewing.imageUrl ? (
-                  <Image source={{ uri: viewing.imageUrl }} style={styles.detailImage} contentFit="cover" />
+                  <Image source={{ uri: mediaUrl(viewing.imageUrl) }} style={styles.detailImage} contentFit="cover" />
                 ) : (
                   <View style={[styles.detailImage, styles.imageEmpty]}>
                     <Text style={styles.imageLetter}>{viewing.name[0]}</Text>
@@ -419,6 +522,23 @@ export default function BannerOfferScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  comboSummary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.xs, marginBottom: spacing.md },
+  comboProgressRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  comboTitle: { ...typography.bodyStrong, color: colors.text },
+  comboProgress: { ...typography.bodyStrong, color: colors.success },
+  comboHint: { ...typography.caption, color: colors.muted, lineHeight: 17 },
+  comboPriceRow: { flexDirection: "row", justifyContent: "space-between", marginTop: spacing.xs },
+  comboMeta: { ...typography.body, color: colors.muted },
+  comboAmount: { ...typography.bodyStrong },
+  comboError: { ...typography.caption, color: colors.error, marginTop: spacing.xs },
+  comboSelectedBtn: { backgroundColor: colors.success },
+  comboFooter: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
+  comboFooterText: { flex: 1 },
+  comboFooterTitle: { ...typography.bodyStrong },
+  comboFooterSub: { ...typography.caption, color: colors.muted, marginTop: 2 },
+  comboContinue: { backgroundColor: colors.primary, borderRadius: radius.pill, minHeight: 44, paddingHorizontal: spacing.lg, alignItems: "center", justifyContent: "center" },
+  comboContinueDisabled: { opacity: 0.45 },
+  comboContinueText: { ...typography.bodyStrong, color: colors.white },
   dealBadge: {
     alignSelf: "flex-start",
     backgroundColor: colors.primary,

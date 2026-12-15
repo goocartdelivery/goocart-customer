@@ -24,7 +24,7 @@ export default function StoreCheckoutScreen() {
   const user = useAuthStore((s) => s.user);
   const items = useStoreCartStore((s) => s.items);
   const tip = useStoreCartStore((s) => s.tip);
-  const bannerId = useStoreCartStore((s) => s.bannerId);
+  const bannerId = useStoreCartStore((s) => s.comboPack?.bannerId ?? s.bannerId);
   const clear = useStoreCartStore((s) => s.clear);
   const bill = useStoreCartBill();
   const selectedAddress = useSelectedAddress();
@@ -61,7 +61,7 @@ export default function StoreCheckoutScreen() {
     try {
       const order = await serviceOrderService.place({
         service: items[0].service,
-        items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, ...(i.variantId ? { variantId: i.variantId } : {}) })),
         tip,
         address,
         paymentMethod: method,
@@ -92,9 +92,11 @@ export default function StoreCheckoutScreen() {
           {items.map((i) => (
             <View key={i.lineId} style={styles.summaryRow}>
               <Text style={styles.summaryName} numberOfLines={1}>
-                {i.name} × {i.quantity}
+                {i.name}{i.variantName ? ` · ${i.variantName}` : i.unit ? ` · ${i.unit}` : ""} × {i.quantity}
               </Text>
-              <Text style={typography.bodyStrong}>₹{i.lineTotal}</Text>
+              <Text style={[typography.bodyStrong, i.comboPackId ? { color: colors.success } : null]}>
+                {i.comboPackId ? "Combo item" : `₹${i.lineTotal}`}
+              </Text>
             </View>
           ))}
         </Section>
@@ -126,7 +128,8 @@ export default function StoreCheckoutScreen() {
         ) : null}
 
         <Section title="Bill Details">
-          <BillRow label="Item Total" value={bill.itemTotal} />
+          <BillRow label={bill.couponDiscount > 0 ? "Items before combo discount" : "Item Total"} value={bill.itemTotal} />
+          {bill.couponDiscount > 0 ? <BillRow label="Vegetable combo discount" value={bill.couponDiscount} /> : null}
           <BillRow label="Delivery Fee" value={bill.deliveryFee} />
           <BillRow label="Platform Fee" value={bill.platformFee} />
           <BillRow label="Taxes" value={bill.taxes} />

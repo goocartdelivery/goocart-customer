@@ -92,7 +92,7 @@ export function SubCategoryProductSection({ config, category }: Props) {
       ) : filtered.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            icon={config.type === "MEDICINE" ? "medical" : config.type === "GROCERY" ? "grocery" : config.type === "MART" ? "mart" : "vegetables"}
+            icon={config.type === "MEDICINE" ? "medical" : config.type === "GROCERY" ? "grocery" : config.type === "MART" ? "mart" : config.type === "MEAT" ? "food" : "vegetables"}
             title={query ? `No matches for "${query}"` : `No ${category.label.toLowerCase()} available`}
             copy={query ? "Try a different search term." : "Live items and stock are added by admin. Check back soon."}
           />
@@ -109,7 +109,7 @@ export function SubCategoryProductSection({ config, category }: Props) {
               favorite={Boolean(favorites[p.id])}
               onOpen={() => openProduct(p)}
               onToggleFav={() => toggleFavorite(service, p.id)}
-              onInc={() => addItem(storeProductRef(p))}
+              onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
               onDec={() => {
                 const line = storeItems.find((i) => i.productId === p.id);
                 if (line) updateQty(line.lineId, -1);
@@ -122,8 +122,8 @@ export function SubCategoryProductSection({ config, category }: Props) {
   );
 }
 
-function qtyFor(items: { productId: string; quantity: number }[], productId: string): number {
-  return items.find((i) => i.productId === productId)?.quantity ?? 0;
+function qtyFor(items: { productId: string; quantity: number; comboPackId?: string | null }[], productId: string): number {
+  return items.filter((i) => i.productId === productId && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
 }
 
 function useCardWidth(): { cardWidth: number } {
@@ -156,9 +156,11 @@ function SubCategoryProductCard({
   const accent = config.theme.primary;
   const hasMrp = product.mrp != null && product.mrp > product.price;
   const offPercent = hasMrp ? Math.round(((product.mrp! - product.price) / product.mrp!) * 100) : 0;
+  const inStock = product.stock > 0;
+  const atLimit = qty >= product.stock;
 
   return (
-    <View style={[styles.card, { width: cardWidth }]}>
+    <View style={[styles.card, { width: cardWidth }, !inStock && styles.cardUnavailable]}>
       <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`View ${product.name}`}>
         <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.cardImage} contentFit="cover" />
         <Pressable
@@ -191,15 +193,16 @@ function SubCategoryProductCard({
               {product.unit}
             </Text>
           ) : null}
+          {product.variants?.length ? <Text style={styles.cardUnit} numberOfLines={2}>{product.variants.map((variant) => `${variant.unit || variant.name} ₹${variant.price}`).join(" · ")}</Text> : null}
         </Pressable>
         <View style={styles.cardPriceRow}>
           <View style={styles.priceCol}>
-            <Text style={[styles.cardPrice, { color: accent }]}>₹{product.price}</Text>
+            <Text style={[styles.cardPrice, { color: accent }]}>₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : ""}</Text>
             {hasMrp ? <Text style={styles.cardMrp}>₹{product.mrp}</Text> : null}
           </View>
           {qty === 0 ? (
-            <Pressable style={[styles.addBtn, { borderColor: accent }]} onPress={onInc} accessibilityRole="button" hitSlop={4}>
-              <Text style={[styles.addBtnText, { color: accent }]}>ADD</Text>
+            <Pressable style={[styles.addBtn, { borderColor: inStock ? accent : colors.border }]} onPress={onInc} disabled={!inStock} accessibilityRole="button" hitSlop={4}>
+              <Text style={[styles.addBtnText, { color: inStock ? accent : colors.muted }]}>{inStock ? "ADD" : "SOLD OUT"}</Text>
             </Pressable>
           ) : (
             <View style={[styles.qtyRow, { borderColor: accent }]}>
@@ -207,12 +210,13 @@ function SubCategoryProductCard({
                 <Icon name="minus" size={15} color={accent} />
               </Pressable>
               <Text style={styles.qtyValue}>{qty}</Text>
-              <Pressable onPress={onInc} hitSlop={8} accessibilityRole="button" style={styles.qtyBtn}>
-                <Icon name="plus" size={15} color={accent} />
+              <Pressable onPress={onInc} disabled={atLimit} hitSlop={8} accessibilityRole="button" style={styles.qtyBtn}>
+                <Icon name="plus" size={15} color={atLimit ? colors.muted : accent} />
               </Pressable>
             </View>
           )}
         </View>
+        <Text style={[styles.stockLabel, !inStock && styles.stockSoldOut]}>{!inStock ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : "In stock"}</Text>
       </View>
     </View>
   );
@@ -265,6 +269,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     overflow: "hidden",
   },
+  cardUnavailable: { opacity: 0.78 },
   cardImage: { width: "100%", aspectRatio: 1 },
   favBtn: {
     position: "absolute",
@@ -303,6 +308,8 @@ const styles = StyleSheet.create({
   priceCol: { flexDirection: "row", alignItems: "baseline", gap: 5 },
   cardPrice: { fontSize: 16, fontWeight: "900" },
   cardMrp: { ...typography.caption, color: colors.muted, textDecorationLine: "line-through", fontSize: 11 },
+  stockLabel: { ...typography.caption, color: colors.success, fontSize: 10, marginTop: 3 },
+  stockSoldOut: { color: colors.error },
   addBtn: { borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: 4, borderRadius: radius.sm },
   addBtnText: { fontSize: 11, fontWeight: "800" },
   qtyRow: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: 4, paddingVertical: 2 },

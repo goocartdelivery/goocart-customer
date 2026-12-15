@@ -1,4 +1,4 @@
-export type ServiceType = "FOOD" | "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "BIKE_TAXI" | "PARCEL";
+export type ServiceType = "FOOD" | "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT" | "BIKE_TAXI" | "PARCEL";
 
 export type Address = {
   id: string;
@@ -142,12 +142,17 @@ export type CartDomain = "FOOD" | "STORE";
 export type StoreCartLineItem = {
   lineId: string;
   productId: string;
-  service: "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE";
+  variantId?: string;
+  variantName?: string;
+  unit?: string | null;
+  service: "GROCERY" | "VEGETABLES" | "MART" | "MEDICINE" | "MEAT";
   name: string;
   imageUrl?: string | null;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Identifies a fixed-price banner combo item in the cart. */
+  comboPackId?: string | null;
   // Prescription medicines show an Rx badge in the cart and are validated
   // server-side at checkout (prescriptionProvided must be true).
   prescriptionRequired?: boolean;
@@ -232,8 +237,11 @@ export type BannerOfferProduct = {
   description: string;
   imageUrl: string | null;
   price: number;
+  basePrice?: number;
+  comboPrice?: number | null;
   mrp: number | null;
   unit: string | null;
+  variants?: { key: string; name: string; unit?: string | null; price: number }[];
   category: string;
   prescriptionRequired: boolean;
   stock: number;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
@@ -9,6 +9,7 @@ import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { useServiceFavorites, useServiceHomeStore } from "@/store/useServiceHomeStore";
 import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/useStoreCartStore";
 import { ServiceProduct } from "@/services/ServiceOrderService";
+import { formatProductCategoryLabel } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
 
 // The backend stores the service as a display string ("Grocery", "Vegetables",
@@ -18,6 +19,7 @@ const TYPE_BY_SERVICE: Record<string, ServiceType> = {
   Vegetables: "VEGETABLES",
   Mart: "MART",
   Medicine: "MEDICINE",
+  Meat: "MEAT",
 };
 
 function typeFor(service: string): ServiceType {
@@ -30,7 +32,7 @@ function categoryLabel(category: string, type: ServiceType): string {
     const match = group.find((c) => c.key === category);
     if (match) return match.label;
   }
-  return category.replace(/\b\w/g, (c) => c.toUpperCase());
+  return formatProductCategoryLabel(category);
 }
 
 // Full product detail in a slide-up sheet. Owns a single instance mounted at
@@ -74,15 +76,25 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
   const favorites = useServiceFavorites(type);
   const toggleFavorite = useServiceHomeStore((s) => s.toggleFavorite);
 
-  const line = items.find((i) => i.productId === product.id);
+  const [selectedVariantId, setSelectedVariantId] = useState(product.variants?.[0]?.key ?? "");
+  useEffect(() => setSelectedVariantId(product.variants?.[0]?.key ?? ""), [product.id]);
+  const selectedVariant = product.variants?.find((variant) => variant.key === selectedVariantId) ?? product.variants?.[0];
+  const unitPrice = selectedVariant?.price ?? product.price;
+  const variantId = selectedVariant?.key;
+  const line = items.find((i) => i.productId === product.id && i.variantId === variantId);
   const qty = line?.quantity ?? 0;
+  const totalProductQty = items.filter((i) => i.productId === product.id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
   const inStock = product.stock > 0;
+  const atStockLimit = totalProductQty >= product.stock;
   const lowStock = inStock && product.stock <= 5;
-  const hasMrp = product.mrp != null && product.mrp > product.price;
-  const offPercent = hasMrp ? Math.round(((product.mrp! - product.price) / product.mrp!) * 100) : 0;
+  const hasMrp = product.mrp != null && product.mrp > unitPrice;
+  const offPercent = hasMrp ? Math.round(((product.mrp! - unitPrice) / product.mrp!) * 100) : 0;
   const favorite = Boolean(favorites[product.id]);
 
-  const inc = () => addItem(storeProductRef(product));
+  const inc = () => {
+    if (totalProductQty >= product.stock) return;
+    addItem(storeProductRef({ ...product, price: unitPrice, variantId, variantName: selectedVariant?.name, unit: selectedVariant?.unit || selectedVariant?.name || product.unit || undefined }));
+  };
   const dec = () => {
     if (line) updateQty(line.lineId, -1);
   };
@@ -122,7 +134,21 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
           </View>
 
           <Text style={styles.name}>{product.name}</Text>
-          {product.unit ? <Text style={styles.unit}>{product.unit}</Text> : null}
+          {selectedVariant?.unit || selectedVariant?.name || product.unit ? <Text style={styles.unit}>{selectedVariant?.unit || selectedVariant?.name || product.unit}</Text> : null}
+
+          {product.variants && product.variants.length > 0 ? (
+            <View style={styles.variantBlock}>
+              <Text style={styles.descTitle}>Choose quantity</Text>
+              <View style={styles.variantOptions}>
+                {product.variants.map((variant) => (
+                  <Pressable key={variant.key} onPress={() => setSelectedVariantId(variant.key)} accessibilityRole="radio" accessibilityState={{ checked: variant.key === (selectedVariant?.key ?? "") }} style={[styles.variantOption, variant.key === (selectedVariant?.key ?? "") && { borderColor: accent, backgroundColor: `${accent}12` }]}>
+                    <Text style={[styles.variantLabel, variant.key === (selectedVariant?.key ?? "") && { color: accent }]}>{variant.unit || variant.name}</Text>
+                    <Text style={styles.variantPrice}>₹{variant.price}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           <View style={styles.infoRow}>
             {product.rating > 0 ? (
@@ -141,7 +167,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
           </View>
 
           <View style={styles.priceRow}>
-            <Text style={[styles.price, { color: accent }]}>₹{product.price}</Text>
+            <Text style={[styles.price, { color: accent }]}>₹{unitPrice}</Text>
             {hasMrp ? <Text style={styles.mrp}>₹{product.mrp}</Text> : null}
             <Text style={[styles.stock, { color: inStock ? colors.success : colors.error }]}>
               {!inStock ? "Out of stock" : lowStock ? `Only ${product.stock} left` : "In stock"}
@@ -173,7 +199,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
             accessibilityLabel={`Add ${product.name} to cart`}
             style={({ pressed }) => [styles.addFull, { backgroundColor: accent }, pressed && styles.pressed, !inStock && styles.disabled]}
           >
-            <Text style={styles.addFullText}>{inStock ? `Add to Cart · ₹${product.price}` : "Out of Stock"}</Text>
+            <Text style={styles.addFullText}>{inStock ? `Add to Cart · ₹${unitPrice}` : "Out of Stock"}</Text>
           </Pressable>
         ) : (
           <View style={styles.footerRow}>
@@ -182,8 +208,8 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
                 <Icon name="minus" size={16} color={accent} />
               </Pressable>
               <Text style={styles.qtyVal}>{qty}</Text>
-              <Pressable onPress={inc} hitSlop={6} accessibilityRole="button" style={styles.stepBtn} accessibilityLabel={`Increase ${product.name}`}>
-                <Icon name="plus" size={16} color={accent} />
+              <Pressable onPress={inc} disabled={atStockLimit} hitSlop={6} accessibilityRole="button" style={styles.stepBtn} accessibilityLabel={`Increase ${product.name}`}>
+                <Icon name="plus" size={16} color={atStockLimit ? colors.muted : accent} />
               </Pressable>
             </View>
             <Pressable
@@ -261,6 +287,11 @@ const styles = StyleSheet.create({
   categoryText: { ...typography.caption, color: colors.muted },
   name: { ...typography.h1, fontSize: 20, lineHeight: 26 },
   unit: { ...typography.body, color: colors.muted },
+  variantBlock: { gap: spacing.xs },
+  variantOptions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  variantOption: { minWidth: 84, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  variantLabel: { ...typography.caption, color: colors.text, fontWeight: "700" },
+  variantPrice: { ...typography.caption, color: colors.dark, fontWeight: "800", marginTop: 2 },
   infoRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   infoChip: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 3 },
   infoChipText: { fontSize: 12, fontWeight: "700", color: colors.text },

@@ -10,6 +10,7 @@ const SERVICE_LABEL: Record<StoreCartLineItem["service"], string> = {
   VEGETABLES: "Veg",
   MART: "Mart",
   MEDICINE: "Medicine",
+  MEAT: "Meat",
 };
 
 const SERVICE_COLOR: Record<StoreCartLineItem["service"], string> = {
@@ -17,6 +18,7 @@ const SERVICE_COLOR: Record<StoreCartLineItem["service"], string> = {
   VEGETABLES: colors.success,
   MART: "#0369A1",
   MEDICINE: "#0E9F6E",
+  MEAT: "#B42318",
 };
 
 type Props = {
@@ -30,6 +32,35 @@ type Props = {
 };
 
 export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear, onCheckout }: Props) {
+  const comboItems = items.filter((item) => Boolean(item.comboPackId));
+  const regularItems = items.filter((item) => !item.comboPackId);
+  const renderItem = (item: StoreCartLineItem) => (
+    <View key={item.lineId} style={styles.itemRow}>
+      <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.photo} />
+      <View style={styles.info}>
+        <View style={styles.nameRow}>
+          <Text style={[styles.serviceDot, { color: SERVICE_COLOR[item.service] }]}>●</Text>
+          <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+        </View>
+        <Text style={styles.serviceTag}>{SERVICE_LABEL[item.service]}</Text>
+        {item.prescriptionRequired ? (
+          <View style={styles.rxBadge}><Text style={styles.rxText}>Rx · PRESCRIPTION REQUIRED</Text></View>
+        ) : null}
+        {item.comboPackId ? <Text style={styles.comboIncluded}>Included · {item.variantName || item.unit || ""} ₹{item.unitPrice}</Text> : <Text style={styles.unitPrice}>{item.variantName ? `${item.variantName} · ` : item.unit ? `${item.unit} · ` : ""}₹{item.unitPrice}</Text>}
+      </View>
+      <View style={styles.actions}>
+        {item.comboPackId ? <Text style={styles.comboQuantity}>Qty 1</Text> : (
+          <>
+            <Pressable onPress={() => onRemove(item.lineId)} style={styles.removeBtn} hitSlop={8}>
+              <Icon name="close" size={14} color={colors.muted} />
+            </Pressable>
+            <QuantityStepper small value={item.quantity} onIncrement={() => onInc(item.lineId)} onDecrement={() => onDec(item.lineId)} />
+          </>
+        )}
+        {!item.comboPackId ? <Text style={styles.lineTotal}>₹{item.lineTotal}</Text> : null}
+      </View>
+    </View>
+  );
   return (
     <View style={styles.card}>
       <View style={styles.header}>
@@ -43,7 +74,7 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
       </View>
 
       <View style={styles.chips}>
-        {(["GROCERY", "VEGETABLES", "MART", "MEDICINE"] as const).map((s) => {
+        {(["GROCERY", "VEGETABLES", "MART", "MEDICINE", "MEAT"] as const).map((s) => {
           const count = items.filter((i) => i.service === s).reduce((sum, i) => sum + i.quantity, 0);
           if (count === 0) return null;
           return (
@@ -55,47 +86,33 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
       </View>
 
       <View style={styles.items}>
-        {items.map((item) => (
-          <View key={item.lineId} style={styles.itemRow}>
-            <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.photo} />
-            <View style={styles.info}>
-              <View style={styles.nameRow}>
-                <Text style={[styles.serviceDot, { color: SERVICE_COLOR[item.service] }]}>●</Text>
-                <Text style={styles.name} numberOfLines={2}>
-                  {item.name}
-                </Text>
-              </View>
-              <Text style={styles.serviceTag}>{SERVICE_LABEL[item.service]}</Text>
-              {item.prescriptionRequired ? (
-                <View style={styles.rxBadge}>
-                  <Text style={styles.rxText}>Rx · PRESCRIPTION REQUIRED</Text>
-                </View>
-              ) : null}
-              <Text style={styles.unitPrice}>₹{item.unitPrice}</Text>
-            </View>
-            <View style={styles.actions}>
-              <Pressable onPress={() => onRemove(item.lineId)} style={styles.removeBtn} hitSlop={8}>
-                <Icon name="close" size={14} color={colors.muted} />
-              </Pressable>
-              <QuantityStepper small value={item.quantity} onIncrement={() => onInc(item.lineId)} onDecrement={() => onDec(item.lineId)} />
-              <Text style={styles.lineTotal}>₹{item.lineTotal}</Text>
-            </View>
+        {regularItems.length > 0 ? (
+          <View style={styles.cartGroup}>
+            <Text style={styles.groupTitle}>Regular store items</Text>
+            {regularItems.map(renderItem)}
           </View>
-        ))}
+        ) : null}
+        {comboItems.length > 0 ? (
+          <View style={styles.cartGroup}>
+            <Text style={[styles.groupTitle, styles.comboGroupTitle]}>Vegetable combo · {comboItems.length} included</Text>
+            <Text style={styles.comboGroupHint}>Combo selections are separate from regular vegetables. Add extra quantities from regular items.</Text>
+            {comboItems.map(renderItem)}
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.divider} />
 
       <View style={styles.bill}>
-        <Row label="Item Total" value={bill.itemTotal} />
-        {bill.couponDiscount > 0 ? <Row label="Discount" value={bill.couponDiscount} highlight /> : null}
+        <Row label={bill.couponDiscount > 0 ? "Items before combo discount" : "Item Total"} value={bill.itemTotal} />
+        {bill.couponDiscount > 0 ? <Row label="Vegetable combo discount" value={bill.couponDiscount} highlight /> : null}
         <Row label="Delivery Fee" value={bill.deliveryFee} />
         <Row label="Platform Fee" value={bill.platformFee} />
         <Row label="Taxes" value={bill.taxes} />
         {bill.tip > 0 ? <Row label="Tip" value={bill.tip} /> : null}
         <View style={styles.thinDivider} />
         <Row label="To Pay" value={bill.total} strong />
-        {bill.couponDiscount > 0 ? <Text style={styles.saved}>You saved ₹{bill.couponDiscount} on this order</Text> : null}
+        {bill.couponDiscount > 0 ? <Text style={styles.saved}>Combo price applied · saved ₹{bill.couponDiscount}</Text> : null}
       </View>
 
       <Pressable accessibilityRole="button" onPress={onCheckout} style={({ pressed }) => [styles.checkoutBtn, pressed && styles.pressed]}>
@@ -140,6 +157,10 @@ const styles = StyleSheet.create({
   chip: { borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: 4 },
   chipText: { ...typography.captionStrong, color: colors.white, fontSize: 11 },
   items: { gap: 0 },
+  cartGroup: { gap: 0 },
+  groupTitle: { ...typography.bodyStrong, color: colors.text, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  comboGroupTitle: { color: colors.success },
+  comboGroupHint: { ...typography.caption, color: colors.muted, marginBottom: spacing.xs },
   itemRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -165,6 +186,8 @@ const styles = StyleSheet.create({
   },
   rxText: { fontSize: 9, fontWeight: "800", color: "#0E9F6E", letterSpacing: 0.2 },
   unitPrice: { ...typography.caption, fontWeight: "700", marginTop: 2 },
+  comboIncluded: { ...typography.caption, color: colors.success, fontWeight: "700", marginTop: 2 },
+  comboQuantity: { ...typography.captionStrong, color: colors.primary, borderWidth: 1, borderColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
   actions: { alignItems: "flex-end", gap: spacing.sm },
   removeBtn: {
     width: 24,
