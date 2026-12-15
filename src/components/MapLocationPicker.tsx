@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Animated, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import MapView, { Circle, Marker, PROVIDER_GOOGLE, Region } from "react-native-maps";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/Icon";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import {
@@ -10,7 +11,7 @@ import {
   isInsideServiceArea,
 } from "@/constants/serviceArea";
 import { ensureForegroundPermission, locationService } from "@/services/LocationService";
-import { reverseGeocodeDetailed } from "@/services/PlacesService";
+import { resolvePlace, reverseGeocodeDetailedOsm, searchPlacesOsm, type OsmReverseResult, type PlaceSuggestion } from "@/services/PlacesService";
 import { colors, radius, spacing, typography } from "@/theme";
 
 // The exact delivery location the customer confirms — the coordinates are the
@@ -24,6 +25,12 @@ export type PickedLocation = {
   city: string;
   state: string;
   pincode: string;
+  village?: string;
+  town?: string;
+  suburb?: string;
+  district?: string;
+  county?: string;
+  country?: string;
   address: string;
 };
 
@@ -51,8 +58,9 @@ function coordsAddress(latitude: number, longitude: number): string {
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
 }
 
-function formatAddress(street: string, city: string, state: string, pincode: string): string {
-  const parts = [street, city, state, pincode].map((p) => p?.trim()).filter(Boolean);
+function formatAddress(geo: OsmReverseResult): string {
+  const parts = [geo.street, geo.village, geo.town, geo.suburb, geo.city, geo.district, geo.county, geo.state, geo.pincode, geo.country]
+    .map((p) => p?.trim()).filter(Boolean);
   const seen = new Set<string>();
   const unique = parts.filter((part) => {
     const key = part.toLowerCase();
@@ -86,6 +94,7 @@ function PulsingDot({ coordinates }: { coordinates: { latitude: number; longitud
 }
 
 export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm location", onConfirm }: Props) {
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
   const mountedRef = useRef(true);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -93,6 +102,9 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
   // response can never overwrite a newer pin because its id no longer
   // matches the latest one.
   const requestSeq = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchAbort = useRef<AbortController | null>(null);
+  const searchSeq = useRef(0);
 
   const [region, setRegion] = useState<Region | null>(null);
   const [resolved, setResolved] = useState<PickedLocation | null>(null);
@@ -101,17 +113,20 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
   const [autoLocating, setAutoLocating] = useState(true);
   const [error, setError] = useState("");
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [query, setQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<PlaceSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
 
   const resolveAt = async (lat: number, lng: number, seq: number) => {
     if (!mountedRef.current || seq !== requestSeq.current) return;
     setResolving(true);
     setError("");
-    const geo = await reverseGeocodeDetailed(lat, lng);
+    const geo = await reverseGeocodeDetailedOsm(lat, lng);
     if (!mountedRef.current || seq !== requestSeq.current) return;
     setResolving(false);
     if (geo) {
-      const address = formatAddress(geo.street, geo.city, geo.state, geo.pincode);
-      setResolved({ latitude: lat, longitude: lng, ...geo, address });
+      const address = formatAddress(geo);
+      setResolved({ latitude: lat, longitude: lng, ...geo, city: geo.city || geo.town || geo.village || geo.suburb || "", address });
       return;
     }
     // Reverse geocoding had no row for this location (offline, sparse native
@@ -176,12 +191,64 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
     return () => {
       mountedRef.current = false;
       if (settleTimer.current) clearTimeout(settleTimer.current);
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchAbort.current?.abort();
+      searchSeq.current += 1;
       requestSeq.current += 1;
     };
     // Run once on mount; the map's own pan/confirm interactions own state
     // after this (same convention as location-picker.tsx).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const searchPlaces = (text: string, immediate = false) => {
+    setQuery(text);
+    setSearchResults([]);
+    setError("");
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchSeq.current += 1;
+    const sequence = searchSeq.current;
+    searchAbort.current?.abort();
+    searchAbort.current = null;
+    const term = text.trim();
+    if (term.length < 3) {
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const run = () => {
+      const controller = new AbortController();
+      searchAbort.current = controller;
+      setSearching(true);
+      void searchPlacesOsm(term, region ?? SERVICE_AREA_CENTER, controller.signal)
+        .then((rows) => {
+          if (mountedRef.current && sequence === searchSeq.current) setSearchResults(rows);
+        })
+        .catch(() => {
+          if (mountedRef.current && sequence === searchSeq.current && !controller.signal.aborted) setError("Place search is unavailable right now. Please try again.");
+        })
+        .finally(() => {
+          if (mountedRef.current && sequence === searchSeq.current) setSearching(false);
+        });
+    };
+    if (immediate) run();
+    else searchTimer.current = setTimeout(run, 450);
+  };
+
+  const selectSearchResult = async (place: PlaceSuggestion) => {
+    Keyboard.dismiss();
+    searchSeq.current += 1;
+    searchAbort.current?.abort();
+    setSearching(false);
+    setSearchResults([]);
+    const selected = await resolvePlace(place);
+    if (!selected || !mountedRef.current) return;
+    const next: Region = { ...selected, latitudeDelta: 0.004, longitudeDelta: 0.004 };
+    setQuery(place.label);
+    if (!isInsideServiceArea(selected)) setError(OUTSIDE_AREA_MESSAGE);
+    mapRef.current?.animateToRegion(next, 350);
+    onRegionChangeComplete(next);
+  };
 
   const locateCurrentPosition = async () => {
     setError("");
@@ -316,6 +383,40 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
           </View>
         )}
 
+        <View style={styles.searchWrap}>
+          <View style={styles.searchBar}>
+            <Icon name="search" size={16} color={colors.muted} />
+            <TextInput
+              style={styles.searchInput}
+              value={query}
+              onChangeText={(text) => searchPlaces(text)}
+              onSubmitEditing={() => searchPlaces(query, true)}
+              placeholder="Search area, landmark or address"
+              placeholderTextColor={colors.muted}
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+            {query.length > 0 ? (
+              <Pressable onPress={() => searchPlaces("")} hitSlop={8} accessibilityLabel="Clear search">
+                <Text style={styles.clearSearch}>Clear</Text>
+              </Pressable>
+            ) : null}
+            {searching ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+          </View>
+          {searchResults.length > 0 ? (
+            <View style={styles.searchResults}>
+              {searchResults.map((place, index) => (
+                <Pressable key={place.placeId ?? `${place.latitude}-${place.longitude}-${index}`} style={styles.searchResultRow} onPress={() => void selectSearchResult(place)}>
+                  <Icon name="location" size={15} color={colors.muted} />
+                  <Text style={styles.searchResultText} numberOfLines={2}>{place.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : query.trim().length >= 3 && !searching ? (
+            <View style={styles.noResults}><Text style={styles.noResultsText}>No places found nearby. Try a landmark or a different spelling.</Text></View>
+          ) : null}
+        </View>
+
         {/* Auto-locate loading overlay — shown while GPS is being acquired on mount */}
         {autoLocating ? (
           <View style={styles.loadingOverlay} pointerEvents="none">
@@ -339,7 +440,7 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
         </Pressable>
       </View>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
         <View style={styles.addressRow}>
           <Icon name="location" size={16} color={colors.primary} />
           <Text style={styles.addressText} numberOfLines={2}>
@@ -369,6 +470,15 @@ const styles = StyleSheet.create({
   mapWrap: { flex: 1 },
   map: { flex: 1 },
   mapLoading: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface },
+  searchWrap: { position: "absolute", top: spacing.md, left: spacing.lg, right: spacing.lg, zIndex: 10 },
+  searchBar: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 46, shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
+  searchInput: { flex: 1, ...typography.body, color: colors.text, height: "100%", paddingVertical: 0 },
+  clearSearch: { ...typography.captionStrong, color: colors.primary },
+  searchResults: { marginTop: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: "hidden", maxHeight: 220, elevation: 3 },
+  searchResultRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
+  searchResultText: { ...typography.body, flex: 1 },
+  noResults: { marginTop: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, elevation: 2 },
+  noResultsText: { ...typography.caption, color: colors.muted },
   loadingContent: { alignItems: "center", gap: spacing.md },
   loadingText: { ...typography.body, color: colors.muted },
   loadingOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.6)" },

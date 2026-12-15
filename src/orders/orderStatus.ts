@@ -227,6 +227,9 @@ export function partnerSearchRemainingSeconds(order: FoodOrder, nowMs = Date.now
 // estimatedDeliveryMinutes. Returns null when there is nothing to estimate.
 export function foodEtaRemaining(order: FoodOrder, nowMs = Date.now()): number | null {
   if (!isFoodOngoing(order.status)) return null;
+  if (typeof order.liveEtaMinutes === "number" && Number.isFinite(order.liveEtaMinutes)) {
+    return Math.max(0, Math.ceil(order.liveEtaMinutes));
+  }
   const minutesElapsed = Math.floor((nowMs - new Date(order.createdAt).getTime()) / 60000);
   return Math.max(1, order.estimatedDeliveryMinutes - minutesElapsed);
 }

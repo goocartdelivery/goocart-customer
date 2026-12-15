@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCatalogStore } from "@/store/useCatalogStore";
-import { MOCK_OFFERS } from "@/data/offerMock";
 import { Coupon } from "@/types";
 import { colors, radius, spacing } from "@/theme";
 import { RemoteImage } from "@/components/RemoteImage";
@@ -24,21 +23,20 @@ function couponRule(c: Coupon): string {
 }
 
 type Props = {
-  // When true, only offer banners tagged with the active veg filter
-  // (foodType === "veg") are shown. Applies to mock offers; real backend
-  // coupons carry no foodType so they always appear.
+  // When true, only coupons tagged as vegetarian are shown. Coupons without
+  // dietary scoping are treated as platform-wide and remain visible.
   vegOnly?: boolean;
 };
 
 export function OffersSection({ vegOnly = false }: Props) {
   const coupons = useCatalogStore((s) => s.coupons);
 
-  // Real backend offers first; mock offers only when the backend returns none
-  // (API down or empty), so real data is never hidden behind placeholders.
+  // Only show active coupons that the backend has marked for the home page.
+  // Falling back to demo offers here makes the app advertise coupons that
+  // don't exist in production.
   const rows = useMemo(() => {
     const home = coupons.filter((c) => c.showOnHome);
-    const source = home.length > 0 ? home : MOCK_OFFERS;
-    return vegOnly ? source.filter((c) => !c.foodType || c.foodType === "veg") : source;
+    return vegOnly ? home.filter((c) => !c.foodType || c.foodType === "veg") : home;
   }, [coupons, vegOnly]);
 
   if (!rows.length) return null;

@@ -21,6 +21,12 @@ export type DetectedAddress = {
   city: string;
   state: string;
   pincode: string;
+  village?: string;
+  town?: string;
+  suburb?: string;
+  district?: string;
+  county?: string;
+  country?: string;
   latitude: number;
   longitude: number;
 };
@@ -70,9 +76,15 @@ async function runDetection(): Promise<DetectionOutcome> {
       ok: true,
       location: {
         street: place.street,
-        city: place.city,
+        city: place.city || place.town || place.village || "",
         state: place.state,
         pincode: place.pincode,
+        village: place.village,
+        town: place.town,
+        suburb: place.suburb,
+        district: place.district,
+        county: place.county,
+        country: place.country,
         latitude: fix.latitude,
         longitude: fix.longitude,
       },
@@ -96,7 +108,13 @@ export function detectAndFillCurrentLocation(): Promise<DetectionOutcome> {
   return detectionInFlight;
 }
 
-export type FillableAddressFields = { street: string; city: string; state: string; pincode: string };
+export type FillableAddressFields = {
+  street: string;
+  city: string;
+  state: string;
+  pincode: string;
+  landmark?: string;
+};
 
 // Fill-only merge: a detected location fills fields the user hasn't typed
 // yet and never clobbers a manual edit, and a failed detection (outcome.ok
@@ -107,5 +125,6 @@ export function mergeDetectedFields(current: FillableAddressFields, detected: Fi
     city: current.city || detected.city,
     state: current.state || detected.state,
     pincode: current.pincode || detected.pincode,
+    landmark: current.landmark || detected.landmark,
   };
 }

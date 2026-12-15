@@ -10,9 +10,8 @@ type Props = {
   baseFare: number;
   perKm: number;
   platformFee: number;
-  regularTotal: number;
   total: number;
-  firstRidePromo?: { applied: boolean; discount: number; maxDistanceKm: number; label: string | null };
+  serviceLabel?: string;
   onBook: () => void;
   booking: boolean;
 };
@@ -24,9 +23,8 @@ export function FareOverlay({
   baseFare,
   perKm,
   platformFee,
-  regularTotal,
   total,
-  firstRidePromo,
+  serviceLabel = "Bike Taxi",
   onBook,
   booking,
 }: Props) {
@@ -44,16 +42,8 @@ export function FareOverlay({
 
       <View style={styles.distanceRow}>
         <Text style={typography.caption}>{distanceKm} km</Text>
-        <Text style={typography.caption}>•</Text>
-        <Text style={typography.caption}>~{Math.round(distanceKm * 3)} min</Text>
+        <Text style={styles.distanceHint}>estimated route distance</Text>
       </View>
-
-      {firstRidePromo?.applied ? (
-        <View style={styles.promo}>
-          <Text style={styles.promoText}>{firstRidePromo.label ?? `First ride offer · up to ${firstRidePromo.maxDistanceKm} km`}</Text>
-          <Text style={styles.promoText}>You save ₹{firstRidePromo.discount}</Text>
-        </View>
-      ) : null}
 
       <View style={styles.breakdown}>
         <View style={styles.breakdownRow}>
@@ -71,15 +61,12 @@ export function FareOverlay({
         <View style={styles.totalDivider} />
         <View style={styles.breakdownRow}>
           <Text style={typography.bodyStrong}>Total</Text>
-          <View style={styles.totalRow}>
-            {firstRidePromo?.applied ? <Text style={styles.oldTotal}>₹{regularTotal}</Text> : null}
-            <Text style={styles.totalAmount}>₹{total}</Text>
-          </View>
+          <Text style={styles.totalAmount}>₹{total}</Text>
         </View>
       </View>
 
       <PrimaryButton
-        label={booking ? "Booking…" : "Book Bike Taxi"}
+        label={booking ? "Booking…" : `Book ${serviceLabel}`}
         onPress={onBook}
         disabled={booking}
       />
@@ -121,6 +108,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
+  distanceHint: { ...typography.caption, color: colors.muted },
   breakdown: {
     gap: spacing.xs,
     marginTop: spacing.xs,
@@ -140,8 +128,4 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.primary,
   },
-  promo: { backgroundColor: "#EAF8EF", borderRadius: radius.md, padding: spacing.sm, gap: 2 },
-  promoText: { ...typography.captionStrong, color: colors.success },
-  totalRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  oldTotal: { ...typography.caption, color: colors.muted, textDecorationLine: "line-through" },
 });

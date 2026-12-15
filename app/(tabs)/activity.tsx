@@ -7,14 +7,18 @@ import { ActiveOrderHero } from "@/orders/ActiveOrderHero";
 import { OrderHistoryList, HistoryListTitle, BaseEntry } from "@/orders/OrderHistoryList";
 import { OrderListSkeleton } from "@/orders/OrderSkeleton";
 import { OrderEmptyState } from "@/orders/OrderEmpty";
-import { Hairline, MonogramTile } from "@/orders/OrderFragments";
+import { Hairline } from "@/orders/OrderFragments";
+import { serviceStatusBadge } from "@/orders/StatusBadge";
+import { Icon } from "@/components/Icon";
 import { foodBucket, isFoodReady, isServiceReady, serviceBucket } from "@/orders/orderStatus";
 import { ActiveOrder } from "@/orders/useActiveOrders";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useOrderStore } from "@/store/useOrderStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import { useReorder } from "@/hooks/useReorder";
 import { serviceOrderService, ServiceOrder } from "@/services/ServiceOrderService";
 import { FoodOrder } from "@/types";
+import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 
 type ActivityTab = "ORDERS" | "RIDES" | "PARCELS";
 type OrderFilter = "ALL" | "FOOD" | "STORE";
@@ -36,23 +40,32 @@ const DOMAINS: { key: OrderFilter; label: string }[] = [
   { key: "STORE", label: "Store" },
 ];
 
-const orderStatusLabel = (s: string) => s.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-
 export default function ActivityScreen() {
   const { tab: initialTab } = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<ActivityTab>(initialTab === "RIDES" || initialTab === "PARCELS" ? initialTab : "ORDERS");
+  const setActiveService = useActiveServiceStore((s) => s.setActive);
   const [filter, setFilter] = useState<OrderFilter>("ALL");
   const [bucket, setBucket] = useState<(typeof BUCKETS)[number]["key"]>("ALL");
   const orders = useOrderStore((s) => s.orders);
   const loading = useOrderStore((s) => s.loading);
   const loadError = useOrderStore((s) => s.error);
   const refresh = useOrderStore((s) => s.refresh);
+  const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const { reorder } = useReorder();
   const [serviceOrders, setServiceOrders] = useState<ServiceOrder[]>([]);
   const [serviceLoading, setServiceLoading] = useState(true);
   const [serviceError, setServiceError] = useState("");
 
   const load = useCallback(() => {
+    if (!hasHydrated) return;
+    if (!user || !token) {
+      setServiceOrders([]);
+      setServiceLoading(false);
+      setServiceError("");
+      return;
+    }
     void refresh();
     setServiceLoading(true);
     serviceOrderService
@@ -63,16 +76,16 @@ export default function ActivityScreen() {
       })
       .catch((e) => setServiceError(e instanceof Error ? e.message : "Could not load orders"))
       .finally(() => setServiceLoading(false));
-  }, [refresh]);
+  }, [hasHydrated, refresh, token, user]);
 
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load]),
+      if (hasHydrated) load();
+    }, [hasHydrated, load]),
   );
 
   const foodOrders = orders.filter((o) => o.serviceType === "FOOD");
-  const storeOrders = serviceOrders.filter((o) => ["Grocery", "Vegetables", "Mart"].includes(o.service));
+  const storeOrders = serviceOrders.filter((o) => ["Grocery", "Vegetables", "Mart", "Medicine", "Meat"].includes(o.service));
   const rideOrders = serviceOrders.filter((o) => o.service === "Bike Taxi");
   const parcelOrders = serviceOrders.filter((o) => o.service === "Parcel");
 
@@ -116,8 +129,11 @@ export default function ActivityScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={styles.title}>Orders</Text>
-        <Text style={styles.sub}>Food, groceries and more.</Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.title}>{tab === "RIDES" ? "Your rides" : tab === "PARCELS" ? "Your parcels" : "Orders"}</Text>
+          <Text style={styles.sub}>{tab === "RIDES" ? "Every trip, status, and fare in one place." : tab === "PARCELS" ? "Follow each parcel from pickup to delivery." : "Food, groceries and more."}</Text>
+        </View>
+        {tab !== "ORDERS" ? <View style={[styles.headerServiceIcon, { backgroundColor: tab === "RIDES" ? "#FEF9C3" : "#E4F1FB" }]}><Icon name={tab === "RIDES" ? "bike" : "parcel"} size={23} color={tab === "RIDES" ? "#A16207" : "#1E64A8"} /></View> : null}
       </View>
 
       <View style={styles.seg}>
@@ -162,9 +178,9 @@ export default function ActivityScreen() {
             }}
           />
         ) : tab === "RIDES" ? (
-          <ServiceList orders={rideOrders} loading={serviceInitialLoading} error={serviceError} emptyTitle="No bike rides yet" emptyCopy="Book a ride from Home to see it here." icon="bike" onRetry={load} onOpen={(id) => router.push({ pathname: "/service-orders/[id]", params: { id } })} />
+          <ServiceList orders={rideOrders} loading={serviceInitialLoading} error={serviceError} emptyTitle="No bike rides yet" emptyCopy="Book a ride from Home to see it here." icon="bike" onRetry={load} onOpen={(id) => router.push({ pathname: "/service-orders/[id]", params: { id } })} onEmptyAction={() => { setActiveService("BIKE_TAXI"); router.push("/(tabs)/home"); }} />
         ) : (
-          <ServiceList orders={parcelOrders} loading={serviceInitialLoading} error={serviceError} emptyTitle="No parcels yet" emptyCopy="Send a parcel from Home to see it here." icon="parcel" onRetry={load} onOpen={(id) => router.push({ pathname: "/service-orders/[id]", params: { id } })} />
+          <ServiceList orders={parcelOrders} loading={serviceInitialLoading} error={serviceError} emptyTitle="No parcels yet" emptyCopy="Send a parcel from Home to see it here." icon="parcel" onRetry={load} onOpen={(id) => router.push({ pathname: "/service-orders/[id]", params: { id } })} onEmptyAction={() => { setActiveService("PARCEL"); router.push("/(tabs)/home"); }} />
         )}
       </ScrollView>
     </SafeAreaView>
@@ -271,6 +287,7 @@ function ServiceList({
   icon,
   onRetry,
   onOpen,
+  onEmptyAction,
 }: {
   orders: ServiceOrder[];
   loading: boolean;
@@ -280,31 +297,53 @@ function ServiceList({
   icon: "bike" | "parcel";
   onRetry: () => void;
   onOpen: (id: string) => void;
+  onEmptyAction: () => void;
 }) {
   if (loading) return <OrderListSkeleton count={3} />;
   if (error && orders.length === 0) return <OrderEmptyState title="Couldn't load your orders" copy={error} actionLabel="Try Again" onAction={onRetry} />;
   if (orders.length === 0)
-    return <OrderEmptyState title={emptyTitle} copy={emptyCopy} actionLabel={icon === "bike" ? "Book a Ride" : "Send a Parcel"} onAction={() => router.push("/(tabs)/home")} />;
+    return <OrderEmptyState title={emptyTitle} copy={emptyCopy} actionLabel={icon === "bike" ? "Book a Ride" : "Send a Parcel"} onAction={onEmptyAction} />;
   return (
-    <View style={{ gap: spacing.xxl }}>
+    <View style={styles.serviceList}>
       <View style={{ gap: spacing.md }}>
-        <HistoryListTitle>{icon === "bike" ? "Rides" : "Parcels"}</HistoryListTitle>
+        <HistoryListTitle>{orders.length === 1 ? (icon === "bike" ? "Recent ride" : "Recent parcel") : (icon === "bike" ? "Ride history" : "Parcel history")}</HistoryListTitle>
         {orders
           .slice()
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-          .map((o, i) => (
-            <View key={o.id}>
-              {i > 0 ? <Hairline style={{ marginVertical: spacing.sm }} /> : null}
-              <Pressable accessibilityRole="button" onPress={() => onOpen(o.id)} style={styles.svcRow}>
-                <MonogramTile label={icon === "bike" ? "R" : "P"} size={48} color={colors.success} radiusValue={radius.sm} />
-                <View style={{ flex: 1, gap: 1 }}>
-                  <Text style={styles.brand} numberOfLines={1}>{o.reference}</Text>
-                  <Text style={styles.meta} numberOfLines={1}>{o.service} · {orderStatusLabel(o.status)}</Text>
+          .map((o) => {
+            const pickup = typeof o.details.pickup === "string" ? o.details.pickup : "Pickup location";
+            const drop = typeof o.details.drop === "string" ? o.details.drop : "Drop location";
+            return (
+              <Pressable key={o.id} accessibilityRole="button" onPress={() => onOpen(o.id)} style={styles.serviceCard}>
+                <View style={styles.serviceCardTop}>
+                  <View style={[styles.serviceIcon, { backgroundColor: icon === "bike" ? "#FEF9C3" : "#E4F1FB" }]}>
+                    <Icon name={icon} size={21} color={icon === "bike" ? "#A16207" : "#1E64A8"} />
+                  </View>
+                  <View style={styles.serviceHeading}>
+                    <Text style={styles.brand} numberOfLines={1}>{o.reference}</Text>
+                    <Text style={styles.meta} numberOfLines={1}>{new Date(o.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</Text>
+                  </View>
+                  <Text style={styles.total}>₹{o.total}</Text>
                 </View>
-                <Text style={styles.total}>₹{o.total}</Text>
+                <View style={styles.routePreview}>
+                  <View style={styles.routeDots}>
+                    <View style={[styles.routeDot, { backgroundColor: icon === "bike" ? "#CA8A04" : "#2B82D9" }]} />
+                    <View style={styles.routeDash} />
+                    <View style={[styles.routeDot, styles.routeDotEnd]} />
+                  </View>
+                  <View style={styles.routeLabels}>
+                    <Text style={styles.routeName} numberOfLines={1}>{pickup}</Text>
+                    <Text style={styles.routeName} numberOfLines={1}>{drop}</Text>
+                  </View>
+                </View>
+                <View style={styles.serviceCardBottom}>
+                  {serviceStatusBadge(o.status)}
+                  <Text style={styles.viewDetails}>View details</Text>
+                  <Icon name="forward" size={16} color={colors.muted} />
+                </View>
               </Pressable>
-            </View>
-          ))}
+            );
+          })}
       </View>
     </View>
   );
@@ -312,7 +351,9 @@ function ServiceList({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: spacing.md, gap: 2 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.md },
+  headerCopy: { flex: 1, gap: 2 },
+  headerServiceIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
   title: { ...typography.display, fontSize: 28 },
   sub: { ...typography.body, color: colors.muted },
   seg: { paddingHorizontal: spacing.xl, gap: spacing.sm, marginBottom: spacing.sm },
@@ -321,9 +362,22 @@ const styles = StyleSheet.create({
   domainDotMuted: { opacity: 0.25 },
   domainLabel: { ...typography.caption, color: colors.muted, fontWeight: "600" },
   domainLabelActive: { color: colors.text, fontWeight: "800" },
-  list: { padding: spacing.xl, paddingTop: spacing.md, flexGrow: 1 },
+  list: { padding: spacing.xl, paddingTop: spacing.md, paddingBottom: 120, flexGrow: 1, gap: spacing.md },
   listHint: { ...typography.caption, color: colors.muted, textAlign: "center" },
-  svcRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
+  serviceList: { gap: spacing.xxl, width: "100%", maxWidth: 760, alignSelf: "center" },
+  serviceCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  serviceCardTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  serviceIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
+  serviceHeading: { flex: 1, gap: 3, minWidth: 0 },
+  routePreview: { flexDirection: "row", alignItems: "stretch", gap: spacing.md, paddingLeft: spacing.sm, paddingVertical: spacing.xs },
+  routeDots: { alignItems: "center", justifyContent: "space-between", paddingVertical: 4 },
+  routeDot: { width: 9, height: 9, borderRadius: 5 },
+  routeDotEnd: { backgroundColor: colors.text, borderRadius: 2 },
+  routeDash: { width: 1, flex: 1, backgroundColor: colors.border, marginVertical: 4 },
+  routeLabels: { flex: 1, justifyContent: "space-between", gap: spacing.sm, minWidth: 0 },
+  routeName: { ...typography.caption, color: colors.text, fontSize: 12 },
+  serviceCardBottom: { flexDirection: "row", alignItems: "center", gap: spacing.xs, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  viewDetails: { ...typography.captionStrong, marginLeft: "auto", color: colors.muted },
   brand: { ...typography.bodyStrong },
   meta: { ...typography.caption, color: colors.muted },
   total: { ...typography.bodyStrong },

@@ -12,6 +12,7 @@ const NativeWebView =
 
 export type LeafletMapCanvasHandle = {
   setView: (latitude: number, longitude: number, zoom?: number) => void;
+  updateMarker: (key: string, latitude: number, longitude: number) => void;
 };
 
 type Props = {
@@ -30,6 +31,10 @@ export const LeafletMapCanvas = forwardRef<LeafletMapCanvasHandle, Props>(functi
       // Single inject only — a second delayed setView was re-firing moveend
       // and restarting reverse-geocode ("Detecting…" blink loop).
       const script = `window.setMapView && window.setMapView(${Number(latitude)}, ${Number(longitude)}, ${Number(zoom)}); true;`;
+      webRef.current?.injectJavaScript(script);
+    },
+    updateMarker: (key, latitude, longitude) => {
+      const script = `window.updateTrackingMarker && window.updateTrackingMarker(${JSON.stringify(key)}, ${Number(latitude)}, ${Number(longitude)}); true;`;
       webRef.current?.injectJavaScript(script);
     },
   }));

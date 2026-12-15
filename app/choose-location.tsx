@@ -34,7 +34,7 @@ export default function ChooseLocationScreen() {
           void chooseLocation({
             label: picked.label || "Selected location",
             address: picked.address,
-            city: picked.city || picked.suburb || picked.label,
+            city: picked.city || picked.town || picked.village || picked.suburb || picked.district || picked.label,
             region: picked.region || picked.state,
             latitude: picked.latitude,
             longitude: picked.longitude,
@@ -43,6 +43,10 @@ export default function ChooseLocationScreen() {
             state: picked.state,
             pincode: picked.pincode,
             country: picked.country,
+            village: picked.village,
+            town: picked.town,
+            district: picked.district,
+            county: picked.county,
           }).then((result) => {
             if (!result.ok) {
               Alert.alert(

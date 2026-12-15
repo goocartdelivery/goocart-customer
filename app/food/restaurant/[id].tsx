@@ -64,6 +64,16 @@ export default function RestaurantScreen() {
         if (cancelled) return;
         if (!data) {
           setRestaurant(null);
+          setCategories([]);
+          setMenu([]);
+          return;
+        }
+        // Treat malformed/orphaned menu responses like a missing restaurant;
+        // never leave menu rows visible without a registered restaurant.
+        if (!data.restaurant?.id || data.restaurant.id !== id) {
+          setRestaurant(null);
+          setCategories([]);
+          setMenu([]);
           return;
         }
         setRestaurant(data.restaurant);

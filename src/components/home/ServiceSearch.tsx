@@ -1,4 +1,3 @@
-import { Pressable } from "react-native";
 import { router } from "expo-router";
 import { SearchBar } from "@/components/SearchBar";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
@@ -11,6 +10,7 @@ const PLACEHOLDER: Record<ServiceType, string> = {
   VEGETABLES: "Search for Tomato, Potato, Onion...",
   MART: "Search for Bread, Soap, Detergent...",
   MEDICINE: "Search for Calpol, Dolo, ORS...",
+  MEAT: "Search for chicken, mutton, fish...",
   BIKE_TAXI: "Where are you headed?",
   PARCEL: "Where should we pick up from?",
 };
@@ -18,14 +18,6 @@ const PLACEHOLDER: Record<ServiceType, string> = {
 // The search bar is per-service: the placeholder changes with the active
 // service and tapping it lands in the matching search/booking surface.
 export function ServiceSearch() {
-  return (
-    <Pressable accessibilityRole="button">
-      <ServiceSearchInner />
-    </Pressable>
-  );
-}
-
-function ServiceSearchInner() {
   const active = useActiveServiceStore((s) => s.active);
   const selection = useCategorySelectionStore((s) => s.selection);
   const category = categoryForService(selection, "FOOD");

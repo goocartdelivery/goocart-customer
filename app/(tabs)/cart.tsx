@@ -239,7 +239,7 @@ export default function CartScreen() {
     const item = storeItems.find((i) => i.lineId === lineId);
     if (!item) return;
     animate();
-    storeAdd(storeProductRef({ id: item.productId, service: item.service, name: item.name, imageUrl: item.imageUrl, price: item.unitPrice, prescriptionRequired: item.prescriptionRequired }));
+    storeAdd(storeProductRef({ id: item.productId, service: item.service, name: item.name, imageUrl: item.imageUrl, price: item.unitPrice, variantId: item.variantId, variantName: item.variantName, unit: item.unit, prescriptionRequired: item.prescriptionRequired }));
   };
   const handleStoreDec = (lineId: string) => {
     const item = storeItems.find((i) => i.lineId === lineId);
@@ -261,7 +261,7 @@ export default function CartScreen() {
   const handleStoreClear = () => {
     confirmAction(
       "Clear Store Cart?",
-      "This will remove all Grocery, Vegetables, Mart and Medicine items from your Store Cart.",
+      "This will remove all Grocery, Vegetables, Mart, Medicine and Meat items from your Store Cart.",
       () => {
         animate();
         storeClear();

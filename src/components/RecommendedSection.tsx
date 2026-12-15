@@ -17,8 +17,7 @@ type Props = {
 
 type LoadState = "idle" | "loading" | "loaded" | "error";
 
-// Reusable "Recommended for You" strip shared by all four category surfaces
-// (Food, Grocery, Vegetables, Mart). Fetching is fully data-driven from the
+// Reusable "Recommended for You" strip shared by service surfaces. Fetching is fully data-driven from the
 // backend engine; guests fall back to the platform's popular list. Each card
 // is wired to the existing cart domain:
 //  - Food -> single-restaurant food cart (with cross-restaurant replace flow)
@@ -29,11 +28,15 @@ export function RecommendedSection({ category, title = "Recommended for You" }: 
 
   const load = useCallback(async () => {
     setState("loading");
+    setItems([]);
     try {
       const res = await fetchRecommendations(category);
-      setItems(res.items);
+      // Ignore mismatched/stale responses so recommendations from one service
+      // can never leak into another service's home tab.
+      setItems(res.category === category ? res.items.filter((item) => item.category === category) : []);
       setState("loaded");
     } catch {
+      setItems([]);
       setState("error");
     }
   }, [category]);
@@ -163,7 +166,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
   const accent = item.category === "food" ? colors.primary : item.category === "grocery" || item.category === "vegetables" ? colors.success : colors.dark;
 
   return (
-    <Pressable style={styles.card} accessibilityRole="button">
+    <View style={styles.card}>
       <View>
         <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.cardImage} contentFit="cover" />
         {item.discountPercent > 0 ? (
@@ -222,7 +225,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
           )}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 

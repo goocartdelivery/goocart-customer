@@ -2,6 +2,9 @@ const { getDefaultConfig } = require("expo/metro-config");
 const path = require("path");
 
 const config = getDefaultConfig(__dirname);
+// Release bundles can exceed available memory when Metro starts a worker per
+// CPU core on lower-memory Windows build machines.
+config.maxWorkers = 1;
 const originalResolveRequest = config.resolver?.resolveRequest;
 
 // react-native-maps is a native-only module with no web target. On web, swap a

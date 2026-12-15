@@ -19,7 +19,7 @@ export function MenuItemCard({ item, quantityInCart, onAdd }: { item: FoodItem; 
           ) : null}
         </View>
 
-        <Text style={styles.name}>{item.name}</Text>
+        <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
 
         <View style={styles.priceRow}>
           <Text style={styles.price}>₹{item.price}</Text>
@@ -61,9 +61,9 @@ function formatCount(count: number): string {
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", gap: spacing.lg, paddingVertical: spacing.xl, borderBottomWidth: 1, borderBottomColor: colors.border },
+  card: { flexDirection: "row", alignItems: "center", gap: spacing.lg, paddingVertical: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   cardUnavailable: { opacity: 0.55 },
-  info: { flex: 1, gap: 5 },
+  info: { flex: 1, minWidth: 0, gap: 5 },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   bestsellerPill: { backgroundColor: colors.warningMuted, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   bestsellerText: { color: "#B45309", fontSize: 9, fontWeight: "800", letterSpacing: 0.3 },
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   actionCol: { width: 116, alignItems: "center" },
   photo: { width: 116, height: 96, borderRadius: radius.md },
   addBtn: {
-    marginTop: -18,
+    marginTop: 6,
     backgroundColor: colors.surface,
     borderWidth: 1.5,
     borderColor: colors.border,

@@ -71,11 +71,27 @@ export function clampToServiceArea(point: {
 }): { latitude: number; longitude: number } {
   const d = distanceKm(SERVICE_AREA_CENTER, point);
   if (d <= SERVICE_AREA_RADIUS_KM || d === 0) return point;
-  const ratio = SERVICE_AREA_RADIUS_KM / d;
+
+  // Latitude/longitude interpolation is not a geodesic, so projecting to
+  // exactly the nominal radius can still leave the point a few millimeters
+  // outside when checked with the haversine distance above. Keep a small
+  // inward margin and binary-search the interpolation to guarantee the
+  // result passes isInsideServiceArea().
+  const targetDistanceKm = Math.max(0, SERVICE_AREA_RADIUS_KM - 0.05);
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 32; i += 1) {
+    const ratio = (low + high) / 2;
+    const candidate = {
+      latitude: SERVICE_AREA_CENTER.latitude + (point.latitude - SERVICE_AREA_CENTER.latitude) * ratio,
+      longitude: SERVICE_AREA_CENTER.longitude + (point.longitude - SERVICE_AREA_CENTER.longitude) * ratio,
+    };
+    if (distanceKm(SERVICE_AREA_CENTER, candidate) <= targetDistanceKm) low = ratio;
+    else high = ratio;
+  }
+
   return {
-    latitude:
-      SERVICE_AREA_CENTER.latitude + (point.latitude - SERVICE_AREA_CENTER.latitude) * ratio,
-    longitude:
-      SERVICE_AREA_CENTER.longitude + (point.longitude - SERVICE_AREA_CENTER.longitude) * ratio,
+    latitude: SERVICE_AREA_CENTER.latitude + (point.latitude - SERVICE_AREA_CENTER.latitude) * low,
+    longitude: SERVICE_AREA_CENTER.longitude + (point.longitude - SERVICE_AREA_CENTER.longitude) * low,
   };
 }

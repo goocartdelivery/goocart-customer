@@ -35,11 +35,14 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
     // Start from an empty list so a slow response never shows the previous
     // subcategory's dishes under the new heading.
     setDishes([]);
-    restaurantService
-      .dishesByCategory(category.keywords)
-      .then((rows) => {
+    Promise.all([restaurantService.dishesByCategory(category.keywords), restaurantService.listRestaurants()])
+      .then(([rows, restaurants]) => {
         if (cancelled) return;
-        setDishes(rows);
+        // The dish catalog can contain orphaned menu rows. Only show dishes
+        // whose restaurant is currently registered and returned by the live
+        // restaurant catalog.
+        const registeredRestaurantIds = new Set(restaurants.map((restaurant) => restaurant.id));
+        setDishes(rows.filter((dish) => registeredRestaurantIds.has(dish.restaurantId)));
       })
       .catch((e) => {
         if (cancelled) return;

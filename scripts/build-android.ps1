@@ -18,7 +18,11 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $outputRoot = Join-Path $repoRoot "outputs\android"
-$projectGradleHome = Join-Path $repoRoot ".gradle-cache"
+$projectGradleHome = if ([string]::IsNullOrWhiteSpace($env:GOOCART_GRADLE_USER_HOME)) {
+  Join-Path $repoRoot ".gradle-cache"
+} else {
+  $env:GOOCART_GRADLE_USER_HOME
+}
 $projectAndroidHome = Join-Path $repoRoot ".android-home"
 
 # Android Studio bundles a JDK, but it does not always expose JAVA_HOME to

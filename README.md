@@ -6,14 +6,14 @@ Expo (React Native) app for Goocart shoppers — food, grocery, mart, medicine, 
 
 - Node.js 22+ recommended
 - Expo CLI / EAS for device builds
-- Running Goocart API (`goocart-server`)
+- Network access to the Goocart production API (or a local API override)
 
 ## Setup
 
 ```bash
 npm ci
 cp .env.example .env
-# Set EXPO_PUBLIC_API_URL for release builds (HTTPS). Dev can infer LAN host from Metro.
+# EXPO_PUBLIC_API_URL defaults to the production API; change it for local/staging work.
 npx expo start
 ```
 
@@ -21,7 +21,8 @@ npx expo start
 
 | Variable | Purpose |
 |----------|---------|
-| `EXPO_PUBLIC_API_URL` | Backend origin (required for standalone APK/AAB) |
+| `EXPO_PUBLIC_API_URL` | Backend origin; defaults to `https://api.goocartindia.com` |
+| `EXPO_PUBLIC_ADMIN_CATALOG_ORDERING` | Set to `true` only after the backend catalog ordering routes are deployed; otherwise Food cuisines continue to come from live restaurant records without calling unsupported routes. |
 
 See `src/config/environment.ts` for resolution order.
 

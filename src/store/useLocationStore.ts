@@ -23,6 +23,10 @@ export type SelectedLocation = {
   state?: string;
   pincode?: string;
   country?: string;
+  village?: string;
+  town?: string;
+  district?: string;
+  county?: string;
 };
 
 export type SavedLocation = SelectedLocation & { id: string };
@@ -109,7 +113,10 @@ function isPlaceholderLocation(loc: SelectedLocation): boolean {
   if (!address || address === "current location") {
     if (!city || city === "current location") return true;
   }
-  if (/^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(address)) return true;
+  // A named pin with coordinates is still a real saved place even when
+  // reverse geocoding could only provide its coordinates. The old check
+  // discarded these rows after the picker returned, reopening the required
+  // location sheet as if nothing had been saved.
   return false;
 }
 
@@ -154,10 +161,10 @@ function normalizeIncoming(location: SelectedLocation): SelectedLocation {
   if (norm(label) === "current location") label = "Other";
   let address = location.address?.trim() || "";
   if (norm(address) === "current location") address = "";
-  const city = location.city?.trim() && norm(location.city) !== "current location" ? location.city.trim() : "";
+  const city = location.city?.trim() && norm(location.city) !== "current location" ? location.city.trim() : (location.village || location.town || "");
   if (!address) {
     address =
-      [location.street, location.suburb, city, location.region || location.state, location.pincode]
+      [location.street, location.village, location.town, location.suburb, city, location.district, location.county, location.region || location.state, location.pincode, location.country]
         .map((p) => p?.trim())
         .filter(Boolean)
         .join(", ") ||
@@ -181,6 +188,7 @@ function addressToSaved(a: Address): SavedLocation {
     street: a.street,
     state: a.state,
     pincode: a.pincode,
+    suburb: a.landmark || undefined,
   };
 }
 
@@ -195,6 +203,10 @@ function locationToAddressPayload(loc: SelectedLocation): Omit<Address, "id"> & 
     label: loc.label.trim().slice(0, 40) || "Other",
     line1: house,
     street: loc.street?.trim() || undefined,
+    landmark: [loc.village, loc.town, loc.suburb, loc.district, loc.county]
+      .map((part) => part?.trim())
+      .filter((part) => Boolean(part) && norm(part!) !== norm(loc.city))
+      .join(", ") || undefined,
     city: loc.city?.trim() || "",
     state: (loc.region || loc.state || "").trim(),
     pincode: loc.pincode?.trim() || "",

@@ -21,10 +21,18 @@ export function useActiveOrders() {
   const foodOrders = useOrderStore((s) => s.orders);
   const foodLoading = useOrderStore((s) => s.loading);
   const refresh = useOrderStore((s) => s.refresh);
+  const user = useAuthStore((s) => s.user);
+  const token = useAuthStore((s) => s.token);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const [serviceOrders, setServiceOrders] = useState<ServiceOrder[]>([]);
   const [serviceLoading, setServiceLoading] = useState(true);
 
   const load = useCallback(() => {
+    if (!hasHydrated || !user || !token) {
+      setServiceOrders([]);
+      setServiceLoading(false);
+      return;
+    }
     void refresh();
     setServiceLoading(true);
     serviceOrderService
@@ -32,15 +40,16 @@ export function useActiveOrders() {
       .then((rows) => setServiceOrders(rows))
       .catch(() => undefined)
       .finally(() => setServiceLoading(false));
-  }, [refresh]);
+  }, [hasHydrated, refresh, token, user]);
 
   // Initial backend fetch — deferred so the effect body never sets state
   // synchronously. Runs once on mount (and whenever the identity of `load`
   // changes, i.e. on re-auth).
   useEffect(() => {
+    if (!hasHydrated) return;
     const t = setTimeout(() => load(), 0);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [hasHydrated, load]);
 
   const active: ActiveOrder[] = useMemo(() => {
     // Never surface cancelled / terminal orders on the floating bar — including

@@ -7,6 +7,12 @@ export type MapPickResult = {
   city: string;
   state: string;
   pincode: string;
+  village?: string;
+  town?: string;
+  suburb?: string;
+  district?: string;
+  county?: string;
+  country?: string;
   address: string;
 };
 

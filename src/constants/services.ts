@@ -1,28 +1,46 @@
 import { IconName } from "@/components/Icon";
 import { ServiceType } from "@/types";
 
+// Visual treatment is local UI configuration. Service names and availability
+// are loaded from the backend at runtime.
 export type ServiceMeta = {
   type: ServiceType;
   label: string;
   icon: IconName;
-  note: string;
+  note?: string;
   color: string;
   tint: string;
   usesCart: boolean;
+  imageUrl?: string | null;
+  sortOrder?: number;
 };
 
-export const SERVICES: ServiceMeta[] = [
-  { type: "FOOD", label: "Food", icon: "food", note: "25–35 min", color: "#A7431E", tint: "#FFF0E8", usesCart: true },
-  { type: "GROCERY", label: "Grocery", icon: "grocery", note: "30–45 min", color: "#28733F", tint: "#E8F7ED", usesCart: true },
-  { type: "VEGETABLES", label: "Vegetables", icon: "vegetables", note: "Farm fresh", color: "#507329", tint: "#EEF8DF", usesCart: true },
-  { type: "MART", label: "Mart", icon: "mart", note: "10–20 min", color: "#986B21", tint: "#FFF4D8", usesCart: true },
-  { type: "MEDICINE", label: "Medicine", icon: "medical", note: "Genuine medicines", color: "#0E9F6E", tint: "#E6F7F1", usesCart: true },
-  { type: "BIKE_TAXI", label: "Bike Taxi", icon: "bike", note: "From ₹29", color: "#415B9C", tint: "#E9EFFF", usesCart: false },
-  { type: "PARCEL", label: "Parcel", icon: "parcel", note: "Send local", color: "#74518F", tint: "#F4EAFF", usesCart: false },
-];
+export type ServicePresentation = Pick<ServiceMeta, "icon" | "color" | "tint" | "usesCart">;
 
-export const serviceMeta = (type: ServiceType): ServiceMeta => {
-  const found = SERVICES.find((s) => s.type === type);
-  if (!found) throw new Error(`Unknown service type: ${type}`);
-  return found;
+export const SERVICE_PRESENTATION: Partial<Record<ServiceType, ServicePresentation>> = {
+  FOOD: { icon: "food", color: "#A7431E", tint: "#FFF0E8", usesCart: true },
+  GROCERY: { icon: "grocery", color: "#28733F", tint: "#E8F7ED", usesCart: true },
+  VEGETABLES: { icon: "vegetables", color: "#507329", tint: "#EEF8DF", usesCart: true },
+  MART: { icon: "mart", color: "#986B21", tint: "#FFF4D8", usesCart: true },
+  MEDICINE: { icon: "medical", color: "#0E9F6E", tint: "#E6F7F1", usesCart: true },
+  MEAT: { icon: "food", color: "#B42318", tint: "#FEE4E2", usesCart: true },
+  BIKE_TAXI: { icon: "bike", color: "#415B9C", tint: "#E9EFFF", usesCart: false },
+  PARCEL: { icon: "parcel", color: "#74518F", tint: "#F4EAFF", usesCart: false },
 };
+
+const FALLBACK_LABELS: Record<ServiceType, string> = {
+  FOOD: "Food",
+  GROCERY: "Grocery",
+  VEGETABLES: "Vegetables",
+  MART: "Mart",
+  MEDICINE: "Medicine",
+  MEAT: "Meat",
+  BIKE_TAXI: "Bike Taxi",
+  PARCEL: "Parcel",
+};
+
+export function serviceMeta(type: ServiceType): ServiceMeta {
+  const presentation = SERVICE_PRESENTATION[type];
+  if (!presentation) throw new Error(`Unknown service type: ${type}`);
+  return { type, label: FALLBACK_LABELS[type], ...presentation };
+}

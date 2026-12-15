@@ -1,4 +1,5 @@
 import * as Location from "expo-location";
+import { reverseGeocodeDetailed } from "@/services/PlacesService";
 
 export type ResolvedLocation = {
   latitude: number;
@@ -25,6 +26,19 @@ export type LocationUnavailableReason =
 export type LocationResolution =
   | { state: "success"; location: ResolvedLocation }
   | { state: LocationUnavailableReason };
+
+function resolvedAddress(place: Awaited<ReturnType<typeof reverseGeocodeDetailed>>, latitude: number, longitude: number): { city: string; region: string; address: string } {
+  const city = place?.city || place?.town || place?.village || place?.suburb || place?.district || place?.county || "Current location";
+  const parts = [place?.name, place?.street, place?.village, place?.town, place?.suburb, place?.city, place?.district, place?.county, place?.state, place?.pincode, place?.country];
+  const seen = new Set<string>();
+  const address = parts.map((part) => part?.trim() ?? "").filter((part) => {
+    const key = part.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).join(", ");
+  return { city, region: place?.state || "", address: address || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}` };
+}
 
 // Foreground-only location, safe for Expo Go. Background tracking (needed for
 // live delivery-partner/rider location in production) requires a custom dev
@@ -84,33 +98,14 @@ class ForegroundLocationService implements LocationServiceInterface {
     try {
       const granted = await this.requestPermission();
       if (!granted) return null;
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const [place] = await Location.reverseGeocodeAsync({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
-      const city = place?.city || place?.subregion || "Current location";
-      // Prefer the most specific detail reverse geocoding gives us — a
-      // named place/house number, street and district — deduped against
-      // each other AND against the city (rural reverse-geocode results
-      // commonly repeat the same place name across name/district/city),
-      // falling back to just the city if nothing more precise survives.
-      const candidates = [place?.name, place?.street, place?.district, city].filter((part): part is string => Boolean(part));
-      const seen = new Set<string>();
-      const address = candidates
-        .filter((part) => {
-          const key = part.trim().toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .join(", ");
+      const fix = await this.getCoordinates();
+      if (fix.state !== "success") return null;
+      const place = await reverseGeocodeDetailed(fix.latitude, fix.longitude);
+      const details = resolvedAddress(place, fix.latitude, fix.longitude);
       return {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        city,
-        region: place?.region || "",
-        address: address || city,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        ...details,
       };
     } catch {
       return null;
@@ -157,36 +152,15 @@ class ForegroundLocationService implements LocationServiceInterface {
       const fix = await this.getCoordinates();
       if (fix.state !== "success") return { state: fix.state };
 
-      let place: Location.LocationGeocodedAddress | null = null;
-      try {
-        [place] = await Location.reverseGeocodeAsync({
-          latitude: fix.latitude,
-          longitude: fix.longitude,
-        });
-      } catch {
-        place = null;
-      }
-
-      const city = place?.city || place?.subregion || "Current location";
-      const candidates = [place?.name, place?.street, place?.district, city].filter((part): part is string => Boolean(part));
-      const seen = new Set<string>();
-      const address = candidates
-        .filter((part) => {
-          const key = part.trim().toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .join(", ");
+      const place = await reverseGeocodeDetailed(fix.latitude, fix.longitude);
+      const details = resolvedAddress(place, fix.latitude, fix.longitude);
 
       return {
         state: "success",
         location: {
           latitude: fix.latitude,
           longitude: fix.longitude,
-          city,
-          region: place?.region || "",
-          address: address || city,
+          ...details,
         },
       };
     } catch {

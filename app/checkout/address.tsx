@@ -76,8 +76,14 @@ export default function AddressScreen() {
       setForm((f) => ({
         ...f,
         ...mergeDetectedFields(
-          { street: f.street, city: f.city, state: f.state, pincode: f.pincode },
-          { street: picked.street, city: picked.city, state: picked.state, pincode: picked.pincode },
+          { street: f.street, city: f.city, state: f.state, pincode: f.pincode, landmark: f.landmark },
+          {
+            street: picked.street,
+            city: picked.city || picked.town || picked.village || picked.suburb || "",
+            state: picked.state,
+            pincode: picked.pincode,
+            landmark: [picked.village, picked.town, picked.suburb, picked.district, picked.county].filter(Boolean).join(", "),
+          },
         ),
       }));
     }, []),
@@ -100,8 +106,14 @@ export default function AddressScreen() {
       setForm((f) => ({
         ...f,
         ...mergeDetectedFields(
-          { street: f.street, city: f.city, state: f.state, pincode: f.pincode },
-          { street: location.street, city: location.city, state: location.state, pincode: location.pincode },
+          { street: f.street, city: f.city, state: f.state, pincode: f.pincode, landmark: f.landmark },
+          {
+            street: location.street,
+            city: location.city,
+            state: location.state,
+            pincode: location.pincode,
+            landmark: [location.village, location.town, location.suburb, location.district, location.county].filter(Boolean).join(", "),
+          },
         ),
       }));
     } finally {

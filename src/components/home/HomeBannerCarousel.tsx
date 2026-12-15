@@ -16,6 +16,7 @@ import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useCatalogStore } from "@/store/useCatalogStore";
 import { Banner, ServiceType } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
+import { mediaUrl } from "@/services/mediaUrl";
 
 const AUTO_MS = 4000;
 const SIDE = spacing.lg;
@@ -84,7 +85,7 @@ export function HomeBannerCarousel() {
     if (banner.linkType === "SERVICE" && banner.linkTargetId) {
       const service = banner.linkTargetId as ServiceType;
       useActiveServiceStore.getState().setActive(service);
-      if (service !== "FOOD" && service !== "GROCERY" && service !== "VEGETABLES" && service !== "MART" && service !== "MEDICINE") {
+      if (service !== "FOOD" && service !== "GROCERY" && service !== "VEGETABLES" && service !== "MART" && service !== "MEDICINE" && service !== "MEAT") {
         router.push({ pathname: "/service/[type]", params: { type: service } });
       }
     }
@@ -119,7 +120,7 @@ export function HomeBannerCarousel() {
               accessibilityRole="button"
               accessibilityLabel={banner.title || "Promo banner"}
             >
-              <Image source={{ uri: banner.imageUrl }} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} />
+              <Image source={{ uri: mediaUrl(banner.imageUrl) }} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} />
               <View style={styles.scrim} pointerEvents="none" />
               {banner.dealLabel && banner.dealLabel !== "No extra discount" ? (
                 <View style={styles.dealChip} pointerEvents="none">

@@ -63,8 +63,8 @@ export async function checkServiceReorderAvailability(order: ServiceOrder): Prom
   const unavailable: string[] = [];
   let priceChanged = false;
 
-  // Distinct service keys across the order's items (GROCERY / VEGETABLES / MART).
-  const serviceKeys = [...new Set(rawItems.map((i) => (i.service ?? "").trim().toUpperCase()).filter((k) => ["GROCERY", "VEGETABLES", "MART"].includes(k)))];
+  // Distinct store service keys across the order's items.
+  const serviceKeys = [...new Set(rawItems.map((i) => (i.service ?? "").trim().toUpperCase()).filter((k) => ["GROCERY", "VEGETABLES", "MART", "MEDICINE", "MEAT"].includes(k)))];
 
   const catalog: { productId: string; name: string; service: string; price: number; stock: number }[] = [];
   try {
@@ -97,5 +97,7 @@ function normalizeServiceKey(service: string): string {
   if (key === "GROCERY" || key === "GRO") return "Grocery";
   if (key === "VEGETABLES" || key === "VEGETABLE" || key === "VEG") return "Vegetables";
   if (key === "MART") return "Mart";
+  if (key === "MEDICINE") return "Medicine";
+  if (key === "MEAT") return "Meat";
   return service;
 }

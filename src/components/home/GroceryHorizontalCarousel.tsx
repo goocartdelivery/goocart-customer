@@ -35,7 +35,7 @@ export function GroceryHorizontalCarousel({ title, products, loading, accent, on
   const usable = Math.min(width, 560) - H_PAD * 2;
   const cardWidth = Math.max(MIN_CARD, Math.min(MAX_CARD, Math.floor((usable - GAP * (VISIBLE_RATIO - 1)) / VISIBLE_RATIO)));
   const skeletonCount = 3;
-  const qtyFor = (id: string) => storeItems.find((i) => i.productId === id)?.quantity ?? 0;
+  const qtyFor = (id: string) => storeItems.filter((i) => i.productId === id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
 
   return (
     <View style={styles.wrap}>
@@ -69,7 +69,7 @@ export function GroceryHorizontalCarousel({ title, products, loading, accent, on
                 qty={qty}
                 accent={groceryAccent}
                 onOpen={() => openProduct(p)}
-                onInc={() => addItem(storeProductRef(p))}
+                onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
                 onDec={() => {
                   if (line) updateQty(line.lineId, -1);
                 }}

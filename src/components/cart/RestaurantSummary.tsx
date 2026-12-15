@@ -62,7 +62,7 @@ export function RestaurantSummary({ restaurant, restaurantName, onOpenRestaurant
               <Text style={styles.metaText}>{restaurant.area}</Text>
             </View>
           ) : null}
-          {restaurant.distanceKm != null ? (
+          {restaurant.distanceKm ? (
             <View style={styles.metaChip}>
               <Icon name="bike" size={13} color={colors.muted} />
               <Text style={styles.metaText}>{restaurant.distanceKm.toFixed(1)} km</Text>

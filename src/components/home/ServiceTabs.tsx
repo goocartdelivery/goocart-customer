@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, ScrollView, StyleSheet, Text, Pressable, View } from "react-native";
+import { router } from "expo-router";
 import { Image } from "expo-image";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
+import { useBackendServicesStore } from "@/store/useBackendServicesStore";
 import { serviceConfig } from "@/constants/serviceHome";
-import { SERVICES } from "@/constants/services";
+import { mediaUrl } from "@/services/mediaUrl";
 import { colors, radius, spacing, typography } from "@/theme";
 
 // Large category selector shown ABOVE the banner. Tapping a tab updates the
@@ -15,6 +17,7 @@ const SERVICE_EMOJIS: Record<string, string> = {
   VEGETABLES: "🥬",
   MART: "🛍️",
   MEDICINE: "💊",
+  MEAT: "🥩",
   BIKE_TAXI: "🛵",
   PARCEL: "📦",
 };
@@ -41,6 +44,9 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
   const active = useActiveServiceStore((s) => s.active);
   const setActive = useActiveServiceStore((s) => s.setActive);
   const theme = serviceConfig(active).theme;
+  const services = useBackendServicesStore((s) => s.services);
+  const servicesState = useBackendServicesStore((s) => s.state);
+  const loadServices = useBackendServicesStore((s) => s.loadServices);
 
   const [tabX, setTabX] = useState<Record<string, number>>({});
   const [tabW, setTabW] = useState<number>(72);
@@ -55,6 +61,14 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
   const [contentW, setContentW] = useState(0);
   const currentScroll = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
+
+  useEffect(() => { void loadServices(); }, [loadServices]);
+
+  useEffect(() => {
+    if (servicesState === "loaded" && services.length && !services.some((service) => service.type === active)) {
+      setActive(services[0].type);
+    }
+  }, [active, services, servicesState, setActive]);
 
   const scrollEvent = useMemo(
     () =>
@@ -150,12 +164,17 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
         ]}
       />
 
-      {SERVICES.map((s) => {
+      {services.map((s) => {
         const isActive = s.type === active;
         return (
           <Pressable
             key={s.type}
-            onPress={() => setActive(s.type)}
+            onPress={() => {
+              setActive(s.type);
+              if (s.type === "BIKE_TAXI" || s.type === "PARCEL") {
+                router.push({ pathname: "/service/[type]", params: { type: s.type } });
+              }
+            }}
             onLayout={onLayoutTab(s.type)}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}
@@ -165,7 +184,9 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
             ]}
           >
             <View style={styles.iconCircle}>
-              {s.type === "FOOD" ? (
+              {s.imageUrl ? (
+                <Image source={{ uri: mediaUrl(s.imageUrl) }} style={styles.iconImage} contentFit="cover" />
+              ) : s.type === "FOOD" ? (
                 <Image source={require("../../../assets/images/beef.webp")} style={styles.iconImage} contentFit="cover" />
               ) : (
                 <Text style={styles.emoji}>{SERVICE_EMOJIS[s.type] ?? "📦"}</Text>

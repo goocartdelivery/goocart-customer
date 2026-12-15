@@ -17,10 +17,12 @@ type Props = {
 const DEFAULT_ACCENT = "#16A34A";
 
 export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOpen, accent = DEFAULT_ACCENT }: Props) {
+  const inStock = product.stock > 0;
+  const atLimit = qty >= product.stock;
   const desc = product.description || product.eta || "";
   const open = onOpen ?? (() => undefined);
   return (
-    <View style={[styles.card, { width: cardWidth }]}>
+    <View style={[styles.card, { width: cardWidth }, !inStock && styles.unavailable]}>
       <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`View ${product.name}`} style={styles.imageWrap}>
         <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.image} contentFit="cover" />
         {product.prescriptionRequired ? (
@@ -40,18 +42,20 @@ export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOp
             </Text>
           ) : null}
         </Pressable>
+        <Text style={[styles.stock, !inStock && styles.soldOut]}>{!inStock ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : "In stock"}</Text>
         <View style={styles.bottomRow}>
-          <Text style={[styles.price, { color: accent }]}>₹{product.price}</Text>
+          <Text style={[styles.price, { color: accent }]}>₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
           <View style={styles.actionSlot}>
             {qty === 0 ? (
               <Pressable
                 onPress={onInc}
+                disabled={!inStock}
                 hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={`Add ${product.name} to cart`}
                 style={[styles.addBtn, { borderColor: accent }]}
               >
-                <Text style={[styles.addText, { color: accent }]}>ADD</Text>
+                <Text style={[styles.addText, { color: inStock ? accent : colors.muted }]}>{inStock ? "ADD" : "SOLD OUT"}</Text>
               </Pressable>
             ) : (
               <View style={[styles.stepper, { borderColor: accent }]}>
@@ -59,8 +63,8 @@ export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOp
                   <Icon name="minus" size={14} color={accent} />
                 </Pressable>
                 <Text style={styles.qty}>{qty}</Text>
-                <Pressable onPress={onInc} hitSlop={8} accessibilityRole="button" style={styles.stepBtn} accessibilityLabel={`Increase ${product.name}`}>
-                  <Icon name="plus" size={14} color={accent} />
+                <Pressable onPress={onInc} disabled={atLimit} hitSlop={8} accessibilityRole="button" style={styles.stepBtn} accessibilityLabel={`Increase ${product.name}`}>
+                  <Icon name="plus" size={14} color={atLimit ? colors.muted : accent} />
                 </Pressable>
               </View>
             )}
@@ -95,9 +99,12 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   rxText: { color: colors.white, fontSize: 10, fontWeight: "900", letterSpacing: 0.5 },
+  unavailable: { opacity: 0.78 },
   body: { padding: 10, gap: 2 },
   name: { ...typography.bodyStrong, fontSize: 12.5, lineHeight: 16, fontWeight: "700" },
   desc: { ...typography.caption, fontSize: 10.5, color: colors.muted },
+  stock: { ...typography.caption, color: colors.success, fontSize: 10, marginTop: 2 },
+  soldOut: { color: colors.error },
   bottomRow: {
     flexDirection: "row",
     alignItems: "center",

@@ -33,8 +33,8 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useFavoritesStore } from "@/store/useFavoritesStore";
 import { useCategorySelectionStore, categoryForService } from "@/store/useCategorySelectionStore";
 import { useServiceHomeStore, useServiceProducts } from "@/store/useServiceHomeStore";
-import { MOCK_RESTAURANTS, normalizeRestaurantData } from "@/data/restaurantMock";
 import { filterRestaurantsByCategory } from "@/utils/foodFilter";
+import { normalizeRestaurantData } from "@/utils/restaurantNormalization";
 import { Restaurant } from "@/types";
 
 // Matches the tab-bar content height in (tabs)/_layout.tsx + estimated sticky
@@ -42,6 +42,9 @@ import { Restaurant } from "@/types";
 // the last product card scrolls fully above the fixed store cart bar.
 const TAB_BAR_CONTENT_HEIGHT = 58;
 const STICKY_CART_CLEARANCE = 84;
+// Leave the floating live-order banner clear of the last feed cards so it
+// doesn't cover promotions or restaurant tiles while the customer scrolls.
+const ACTIVE_ORDER_BAR_CLEARANCE = 76;
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace("#", "");
@@ -185,7 +188,9 @@ export default function HomeScreen() {
   // color interpolates.
   const headerForeground = pickForegroundColor(config.theme.primary);
 
-  const scrollPaddingBottom = config.kind === "products" ? TAB_BAR_CONTENT_HEIGHT + bottomInset + STICKY_CART_CLEARANCE : spacing.xxl;
+  const scrollPaddingBottom = config.kind === "products"
+    ? TAB_BAR_CONTENT_HEIGHT + bottomInset + STICKY_CART_CLEARANCE + ACTIVE_ORDER_BAR_CLEARANCE
+    : spacing.xxl + ACTIVE_ORDER_BAR_CLEARANCE;
 
   const showFoodSkeleton = config.kind === "food" && foodFeedLoading && !selectedCategory;
 
@@ -256,7 +261,7 @@ export default function HomeScreen() {
                 <ServiceSearch />
               </View>
             ) : null}
-            <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} />
+            <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} refreshTick={refreshTick} />
 
             {/* FadeSlide wraps banner + feed so it transitions on tab switch */}
             <FadeSlide trigger={active}>
@@ -304,17 +309,16 @@ function FoodContent({
   suppressBody?: boolean;
   onLoadingChange?: (loading: boolean) => void;
 }) {
+  const location = useLocationStore((s) => s.selected);
   const config = serviceConfig("FOOD");
-  const customerLocation = useLocationStore((s) => s.selected);
   const [vegOnly, setVegOnly] = useState(false);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
-  const [usingMock, setUsingMock] = useState(false);
+  const [restaurantsError, setRestaurantsError] = useState<string | null>(null);
   const hasLoadedOnce = useRef(false);
 
-  // Real restaurant data first (MongoDB -> backend -> API). Only if the API
-  // fails or returns no open restaurants do we fall back to mock data, so the
-  // "Popular Near You" section is never blank.
+  // Restaurant cards always come from the live catalog API. If the request
+  // fails or no restaurants are open, show that state instead of demo data.
   useEffect(() => {
     let cancelled = false;
     setRestaurantsLoading(true);
@@ -322,23 +326,18 @@ function FoodContent({
     // existing feed visible behind RefreshControl.
     if (!hasLoadedOnce.current) onLoadingChange?.(true);
     restaurantService
-      .listRestaurants()
+      .listRestaurants({ latitude: location?.latitude, longitude: location?.longitude })
       .then((list) => {
         if (cancelled) return;
         const open = normalizeRestaurantData(list.filter((r) => r.isOpen));
-        if (open.length > 0) {
-          setRestaurants(open);
-          setUsingMock(false);
-        } else {
-          setRestaurants(normalizeRestaurantData(MOCK_RESTAURANTS));
-          setUsingMock(true);
-        }
+        setRestaurants(open);
+        setRestaurantsError(null);
       })
       .catch((error) => {
         if (cancelled) return;
         console.error("Restaurant API error:", error);
-        setRestaurants(normalizeRestaurantData(MOCK_RESTAURANTS));
-        setUsingMock(true);
+        setRestaurants([]);
+        setRestaurantsError(error instanceof Error ? error.message : "Could not load restaurants.");
       })
       .finally(() => {
         if (!cancelled) {
@@ -350,17 +349,16 @@ function FoodContent({
     return () => {
       cancelled = true;
     };
-  }, [refreshTick, onLoadingChange, customerLocation?.latitude, customerLocation?.longitude]);
+  }, [refreshTick, onLoadingChange, location?.latitude, location?.longitude]);
 
-  // Real + mock data, restricted to the selected subcategory (Biryani/Pizza/
-  // Burger/...). null selectedCategory means "All Food" (no subcategory filter).
+  // Live restaurants are restricted to the selected food subcategory. A null
+  // selection means "All Food" (no subcategory filter).
   const byCategory = useMemo(
     () => filterRestaurantsByCategory(restaurants, selectedCategory),
     [restaurants, selectedCategory],
   );
 
-  // One shared filter for real and mock data: toggle OFF shows all, toggle ON
-  // (check active) shows only Veg restaurants.
+  // The Veg toggle filters the live restaurant list.
   const visible = useMemo(
     () => (vegOnly ? byCategory.filter((r) => r.vegOnly) : byCategory),
     [byCategory, vegOnly],
@@ -402,9 +400,6 @@ function FoodContent({
             />
           </View>
         </View>
-        {usingMock ? (
-          <Text style={styles.mockHint}>Showing sample restaurants — live data is temporarily unavailable.</Text>
-        ) : null}
         {restaurantsLoading ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
             {[1, 2, 3].map((i) => (
@@ -412,7 +407,9 @@ function FoodContent({
             ))}
           </ScrollView>
         ) : visible.length === 0 ? (
-          <Text style={styles.offlineText}>No restaurants right now.</Text>
+          <Text style={styles.offlineText}>
+            {restaurantsError ? `Couldn’t load restaurants: ${restaurantsError}` : "No restaurants right now."}
+          </Text>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hScroll}>
             {visible.map((r) => (
@@ -450,10 +447,6 @@ function FoodContent({
         <OffersSection />
       </View>
 
-      <View style={styles.section}>
-        <SectionHeader title="Top Brands on Goocart" />
-        <BrandsSection brands={config.brands} service={config.type} />
-      </View>
     </>
   );
 }
@@ -530,11 +523,6 @@ function JobContent({ service }: { service: ReturnType<typeof serviceConfig>["ty
       <View style={styles.section}>
         <SectionHeader title={config.type === "BIKE_TAXI" ? "Book a ride" : "Send a parcel"} subtitle="Set pickup & drop to see the live fare" />
         <JobBookingCard config={config} />
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader title="Live offers" subtitle="Valid on all trips" />
-        <OffersSection />
       </View>
 
       <View style={styles.section}>
@@ -676,7 +664,6 @@ const styles = StyleSheet.create({
   vegLabel: { color: colors.success, fontSize: 12, fontWeight: "800", letterSpacing: 0.5 },
   vegSwitch: { transform: [{ scaleX: 0.6 }, { scaleY: 0.6 }], marginHorizontal: -6 },
 
-  mockHint: { marginHorizontal: spacing.lg, color: colors.muted, fontSize: 11, fontWeight: "500" },
   offlineText: { marginHorizontal: spacing.lg, color: colors.muted, fontSize: 13 },
 
   // -------- Sections --------

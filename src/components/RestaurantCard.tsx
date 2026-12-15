@@ -14,6 +14,7 @@ type Props = {
 
 export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFav }: Props) {
   const eta = `${restaurant.deliveryTimeMin}–${restaurant.deliveryTimeMax} min`;
+  const distance = Number.isFinite(restaurant.distanceKm) ? `${restaurant.distanceKm.toFixed(1)} km · ` : "";
 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, wide && styles.cardWide, pressed && styles.pressed]}>
@@ -60,7 +61,7 @@ export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFa
         </Text>
 
         <Text style={styles.meta} numberOfLines={1}>
-          {restaurant.distanceKm == null ? "Distance unavailable" : `${restaurant.distanceKm.toFixed(1)} km`} · {restaurant.area.split(",")[0]}
+          {distance}{restaurant.area.split(",")[0]}
           {restaurant.priceForOne ? ` · ₹${restaurant.priceForOne} for one` : ""}
         </Text>
 
@@ -81,19 +82,21 @@ const styles = StyleSheet.create({
   card: {
     width: 268,
     backgroundColor: colors.white,
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: "hidden",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E9E4DF",
     shadowColor: "#1A120B",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
   cardWide: { width: "100%" },
   pressed: { opacity: 0.94, transform: [{ scale: 0.985 }] },
   photoWrap: { position: "relative" },
-  photo: { height: 158, width: "100%" },
-  photoWide: { height: 180, width: "100%" },
+  photo: { height: 164, width: "100%" },
+  photoWide: { height: 188, width: "100%" },
   etaBadge: {
     position: "absolute",
     left: spacing.sm,
@@ -128,10 +131,10 @@ const styles = StyleSheet.create({
   closedOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "#000000A6", alignItems: "center", justifyContent: "center" },
   closedText: { color: colors.white, fontWeight: "800", fontSize: 13, letterSpacing: 1 },
   closedSub: { color: "#DDDDDD", fontSize: 11, marginTop: 2 },
-  body: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12, gap: 3 },
+  body: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 5 },
   titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  name: { ...typography.h3, flex: 1, fontSize: 15.5, fontWeight: "800" },
-  ratingPill: { flexDirection: "row", backgroundColor: colors.success, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 },
+  name: { ...typography.h3, flex: 1, fontSize: 16, fontWeight: "800" },
+  ratingPill: { flexDirection: "row", backgroundColor: colors.success, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7 },
   ratingText: { color: colors.white, fontSize: 11, fontWeight: "800" },
   cuisines: { ...typography.caption, color: "#6B645E", fontSize: 12 },
   meta: { ...typography.caption, color: colors.muted, fontSize: 11.5 },
@@ -141,8 +144,10 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 8,
     paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    backgroundColor: colors.primaryMuted,
+    borderRadius: radius.sm,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
   },
   offerIcon: { color: colors.primary, fontWeight: "900", fontSize: 12 },
   offerText: { ...typography.captionStrong, color: colors.primary, flex: 1, fontSize: 11.5 },

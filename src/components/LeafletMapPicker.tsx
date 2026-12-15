@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/Icon";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { LeafletMapCanvas, type LeafletMapCanvasHandle } from "@/components/LeafletMapCanvas";
@@ -14,7 +15,6 @@ import {
 import {
   SERVICE_AREA_CENTER,
   SERVICE_AREA_RADIUS_KM,
-  clampToServiceArea,
   isInsideServiceArea,
 } from "@/constants/serviceArea";
 import { colors, radius, spacing, typography } from "@/theme";
@@ -31,6 +31,10 @@ export type LeafletPickedLocation = {
   pincode: string;
   country: string;
   suburb: string;
+  village: string;
+  town: string;
+  district: string;
+  county: string;
 };
 
 type Props = {
@@ -47,13 +51,13 @@ type NamePreset = "Home" | "Work" | "Other";
 
 const FALLBACK = SERVICE_AREA_CENTER;
 const SETTLE_MS = 700;
-const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_DEBOUNCE_MS = 500;
 /** ~25m — ignore tiny map jitter / WebView resize noise. */
 const COORD_EPS = 0.00025;
 /** Keep showing the previous address while coords stay within ~80m. */
 const KEEP_ADDRESS_EPS = 0.0007;
 const NAME_PRESETS: NamePreset[] = ["Home", "Work", "Other"];
-const OUTSIDE_AREA_MESSAGE = `Pick a spot within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand`;
+const OUTSIDE_AREA_MESSAGE = `Outside Goocart's ${SERVICE_AREA_RADIUS_KM} km service area around Jangareddygudem. Save this pin to see service availability.`;
 
 function sameCoords(
   a: { latitude: number; longitude: number },
@@ -70,10 +74,13 @@ export function LeafletMapPicker({
   showNamePresets = true,
   onConfirm,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<LeafletMapCanvasHandle>(null);
   const searchInputRef = useRef<TextInput>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchSequence = useRef(0);
+  const searchAbort = useRef<AbortController | null>(null);
   const requestSeq = useRef(0);
   const mountedRef = useRef(true);
   const centerRef = useRef(initialLocation ?? FALLBACK);
@@ -93,8 +100,8 @@ export function LeafletMapPicker({
   const [results, setResults] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolvingResult, setResolvingResult] = useState(false);
-  // Default to Other — if the user never picks Home/Work or types a custom
-  // name, the place is saved as "Other".
+  // Default to Other — if the user never picks Home/Work, the reverse-geocoded
+  // place name is used; a typed name can override it.
   const [namePreset, setNamePreset] = useState<NamePreset>("Other");
   const [customName, setCustomName] = useState("");
 
@@ -102,6 +109,8 @@ export function LeafletMapPicker({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      searchSequence.current += 1;
+      searchAbort.current?.abort();
       if (settleTimer.current) clearTimeout(settleTimer.current);
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
@@ -128,7 +137,8 @@ export function LeafletMapPicker({
       return;
     }
     centerRef.current = next;
-    setError("");
+    const insideServiceArea = isInsideServiceArea(next);
+    setError(insideServiceArea ? "" : OUTSIDE_AREA_MESSAGE);
     const geo = await reverseGeocodeDetailedOsm(latitude, longitude);
     if (!mountedRef.current || seq !== requestSeq.current) return;
     setResolving(false);
@@ -141,18 +151,24 @@ export function LeafletMapPicker({
           label: geo.label,
           address: geo.address,
           street: geo.street,
-          city: geo.city,
+          city: geo.city || geo.town || geo.village || geo.suburb || geo.district || geo.county || "",
           region: geo.state,
           state: geo.state,
           pincode: geo.pincode,
           country: geo.country,
-          suburb: geo.suburb,
+          suburb: geo.suburb || geo.village || geo.town || geo.district || geo.county || "",
+          village: geo.village,
+          town: geo.town,
+          district: geo.district,
+          county: geo.county,
         }
       : {
           latitude,
           longitude,
-          label: "Selected location",
-          address: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+          // Keep exact coordinates in the secondary detail line below. They
+          // are useful for dispatch, but should not masquerade as a place name.
+          label: "Selected place in Jangareddygudem service area",
+          address: "Selected place in Jangareddygudem service area",
           street: "",
           city: "",
           region: "",
@@ -160,9 +176,13 @@ export function LeafletMapPicker({
           pincode: "",
           country: "",
           suburb: "",
+          village: "",
+          town: "",
+          district: "",
+          county: "",
         };
 
-    if (!geo) {
+    if (!geo && insideServiceArea) {
       setError("Couldn't resolve a street address. You can still save these coordinates.");
     }
     pickedRef.current = nextPicked;
@@ -196,27 +216,48 @@ export function LeafletMapPicker({
 
   const onSearchChange = (text: string) => {
     setQuery(text);
+    setError("");
+    setResults([]);
+    setSearching(false);
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchSequence.current += 1;
+    const sequence = searchSequence.current;
+    searchAbort.current?.abort();
+    searchAbort.current = null;
     if (text.trim().length < 3) {
       setResults([]);
       setSearching(false);
       return;
     }
+    setSearching(true);
     searchTimer.current = setTimeout(() => {
+      const controller = new AbortController();
+      searchAbort.current = controller;
       setSearching(true);
-      // OSM Nominatim — every hit includes lat/lng so tapping can fly the map.
-      void searchPlacesOsm(text, SERVICE_AREA_CENTER)
+      // Photon/OSM returns coordinates and biases results around the map pin.
+      void searchPlacesOsm(text, centerRef.current, controller.signal)
         .then((rows) => {
-          if (mountedRef.current) setResults(rows);
+          if (mountedRef.current && sequence === searchSequence.current) setResults(rows);
+        })
+        .catch(() => {
+          if (mountedRef.current && sequence === searchSequence.current && !controller.signal.aborted) {
+            setResults([]);
+            setError("Place search is unavailable right now. Please try again shortly.");
+          }
         })
         .finally(() => {
-          if (mountedRef.current) setSearching(false);
+          if (mountedRef.current && sequence === searchSequence.current) setSearching(false);
         });
     }, SEARCH_DEBOUNCE_MS);
   };
 
   const pickResult = async (result: PlaceSuggestion) => {
     Keyboard.dismiss();
+    searchSequence.current += 1;
+    searchAbort.current?.abort();
+    searchAbort.current = null;
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearching(false);
     setResolvingResult(true);
     setError("");
     try {
@@ -227,12 +268,11 @@ export function LeafletMapPicker({
       }
       setQuery(result.label);
       setResults([]);
-      const target = isInsideServiceArea(resolved) ? resolved : clampToServiceArea(resolved);
       if (!isInsideServiceArea(resolved)) setError(OUTSIDE_AREA_MESSAGE);
       // Force geocode even if nearby — search is an intentional new pin.
       lastGeocodedRef.current = null;
-      sendSetView(target.latitude, target.longitude, 17);
-      scheduleResolve(target.latitude, target.longitude, { forceSpinner: true });
+      sendSetView(resolved.latitude, resolved.longitude, 17);
+      scheduleResolve(resolved.latitude, resolved.longitude, { forceSpinner: true });
     } catch {
       setError("Couldn't open that place. Try another search result.");
     } finally {
@@ -262,10 +302,8 @@ export function LeafletMapPicker({
           if (Date.now() < ignoreMoveEndUntilRef.current) return;
           const raw = { latitude: msg.latitude!, longitude: msg.longitude! };
           if (!isInsideServiceArea(raw)) {
-            const clamped = clampToServiceArea(raw);
             setError(OUTSIDE_AREA_MESSAGE);
-            sendSetView(clamped.latitude, clamped.longitude);
-            scheduleResolve(clamped.latitude, clamped.longitude);
+            scheduleResolve(raw.latitude, raw.longitude);
             return;
           }
           setError("");
@@ -298,11 +336,10 @@ export function LeafletMapPicker({
         return;
       }
       const raw = { latitude: fix.latitude, longitude: fix.longitude };
-      const target = isInsideServiceArea(raw) ? raw : clampToServiceArea(raw);
       if (!isInsideServiceArea(raw)) setError(OUTSIDE_AREA_MESSAGE);
       lastGeocodedRef.current = null;
-      sendSetView(target.latitude, target.longitude);
-      scheduleResolve(target.latitude, target.longitude, { forceSpinner: true });
+      sendSetView(raw.latitude, raw.longitude);
+      scheduleResolve(raw.latitude, raw.longitude, { forceSpinner: true });
     } finally {
       if (mountedRef.current) setLocating(false);
     }
@@ -311,13 +348,15 @@ export function LeafletMapPicker({
   const resolvedLabel = useMemo(() => {
     if (!showNamePresets) return picked?.address || "Selected location";
     if (namePreset === "Home" || namePreset === "Work") return namePreset;
-    // No custom text → save as "Other".
-    return customName.trim() || "Other";
-  }, [showNamePresets, picked?.address, namePreset, customName]);
+    // Preserve the actual reverse-geocoded place name for the default Other
+    // label. A custom name still takes precedence when the user enters one.
+    const placeName = picked?.label?.trim();
+    return customName.trim() || (placeName && placeName !== "Selected location" ? placeName : "Other");
+  }, [showNamePresets, picked?.address, picked?.label, namePreset, customName]);
 
   const canConfirm = useMemo(() => {
     if (!picked || resolving || locating || resolvingResult) return false;
-    return isInsideServiceArea(picked);
+    return true;
   }, [picked, resolving, locating, resolvingResult]);
 
   return (
@@ -337,6 +376,30 @@ export function LeafletMapPicker({
               style={styles.searchInput}
               value={query}
               onChangeText={onSearchChange}
+              onSubmitEditing={() => {
+                const searchTerm = query.trim();
+                if (searchTerm.length < 3) return;
+                if (searchTimer.current) clearTimeout(searchTimer.current);
+                searchAbort.current?.abort();
+                const sequence = ++searchSequence.current;
+                const controller = new AbortController();
+                searchAbort.current = controller;
+                setError("");
+                setResults([]);
+                setSearching(true);
+                void searchPlacesOsm(searchTerm, centerRef.current, controller.signal)
+                  .then((rows) => {
+                    if (mountedRef.current && sequence === searchSequence.current) setResults(rows);
+                  })
+                  .catch(() => {
+                    if (mountedRef.current && sequence === searchSequence.current && !controller.signal.aborted) {
+                      setError("Place search is unavailable right now. Please try again shortly.");
+                    }
+                  })
+                  .finally(() => {
+                    if (mountedRef.current && sequence === searchSequence.current) setSearching(false);
+                  });
+              }}
               placeholder="Search area, landmark or address"
               placeholderTextColor={colors.muted}
               autoCorrect={false}
@@ -348,6 +411,11 @@ export function LeafletMapPicker({
                 onPress={() => {
                   setQuery("");
                   setResults([]);
+                  setSearching(false);
+                  searchSequence.current += 1;
+                  searchAbort.current?.abort();
+                  searchAbort.current = null;
+                  if (searchTimer.current) clearTimeout(searchTimer.current);
                 }}
                 hitSlop={8}
                 accessibilityLabel="Clear search"
@@ -359,20 +427,28 @@ export function LeafletMapPicker({
           </View>
 
           {results.length > 0 ? (
-            <View style={styles.resultsList}>
-              {results.map((result, index) => (
-                <Pressable
-                  key={result.placeId ?? `${result.latitude}-${result.longitude}-${index}`}
-                  style={styles.resultRow}
-                  onPress={() => void pickResult(result)}
-                  disabled={resolvingResult}
-                >
-                  <Icon name="location" size={15} color={colors.muted} />
-                  <Text style={styles.resultText} numberOfLines={2}>
-                    {result.label}
-                  </Text>
-                </Pressable>
-              ))}
+            <View style={styles.resultsWrap}>
+              <View style={styles.resultsList}>
+                {results.map((result, index) => (
+                  <Pressable
+                    key={result.placeId ?? `${result.latitude}-${result.longitude}-${index}`}
+                    style={styles.resultRow}
+                    onPress={() => void pickResult(result)}
+                    disabled={resolvingResult}
+                  >
+                    <Icon name="location" size={15} color={colors.muted} />
+                    <Text style={styles.resultText} numberOfLines={2}>
+                      {result.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.attribution}>Place search: OpenStreetMap data via Photon</Text>
+            </View>
+          ) : null}
+          {query.trim().length >= 3 && !searching && !resolvingResult && !error && results.length === 0 ? (
+            <View style={styles.noResults}>
+              <Text style={styles.noResultsText}>No places found nearby. Try a landmark or a different spelling.</Text>
             </View>
           ) : null}
 
@@ -397,11 +473,11 @@ export function LeafletMapPicker({
         </Pressable>
       </View>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
         <View style={styles.addressRow}>
           <Icon name="location" size={16} color={colors.primary} />
           <View style={{ flex: 1, gap: 2, minHeight: 40 }}>
-            <Text style={styles.addressText} numberOfLines={2}>
+            <Text style={styles.addressText} numberOfLines={3}>
               {picked?.address || (resolving ? "Detecting this location…" : "Pan the map, search, or tap live location")}
             </Text>
             <Text style={[styles.coordsText, !picked && !resolving && styles.coordsHidden]} numberOfLines={1}>
@@ -438,7 +514,7 @@ export function LeafletMapPicker({
                 style={styles.nameInput}
                 value={customName}
                 onChangeText={setCustomName}
-                placeholder="Optional — leave blank to save as Other"
+                placeholder="Optional custom name — defaults to the place name"
                 placeholderTextColor={colors.muted}
                 autoCorrect={false}
                 maxLength={40}
@@ -499,6 +575,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     maxHeight: 220,
   },
+  resultsWrap: { gap: 4 },
+  noResults: { marginTop: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, elevation: 2 },
+  noResultsText: { ...typography.caption, color: colors.muted },
+  attribution: { ...typography.caption, fontSize: 9, color: colors.muted, textAlign: "right", paddingHorizontal: spacing.xs },
   resultRow: {
     flexDirection: "row",
     alignItems: "flex-start",

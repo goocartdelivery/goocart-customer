@@ -43,10 +43,7 @@ export default function CheckoutScreen() {
     if (!restaurantId) return;
     let cancelled = false;
     restaurantService
-      .getRestaurantWithMenu(
-        restaurantId,
-        selectedAddress ? { latitude: selectedAddress.latitude, longitude: selectedAddress.longitude } : undefined,
-      )
+      .getRestaurantWithMenu(restaurantId)
       .then((data) => {
         if (!cancelled) setRestaurant(data?.restaurant ?? null);
       })
@@ -56,7 +53,7 @@ export default function CheckoutScreen() {
     return () => {
       cancelled = true;
     };
-  }, [restaurantId, selectedAddress?.latitude, selectedAddress?.longitude]);
+  }, [restaurantId]);
 
   const continueToPayment = () => {
     if (!selectedAddress) {

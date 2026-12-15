@@ -1,23 +1,26 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { HomeCategory } from "@/constants/serviceHome";
 import { colors, radius, spacing, typography } from "@/theme";
+import { RemoteImage } from "@/components/RemoteImage";
 
 type Props = {
   categories: HomeCategory[];
   loading: boolean;
   onSelectCategory?: (c: HomeCategory) => void;
+  selectedKey?: string | null;
 };
 
-const COLS = 3;
 const GUTTER = spacing.sm;
 const H_PAD = spacing.lg;
-const TARGET_HEIGHT = 84;
+const TARGET_HEIGHT = 94;
+const TARGET_CARD_WIDTH = 168;
 
-export function GroceryCategoryGrid({ categories, loading, onSelectCategory }: Props) {
+export function GroceryCategoryGrid({ categories, loading, onSelectCategory, selectedKey }: Props) {
   const { width } = useWindowDimensions();
-  const usable = Math.min(width, 560) - H_PAD * 2;
-  const cardWidth = Math.floor((usable - GUTTER * (COLS - 1)) / COLS);
+  const usable = Math.max(0, width - H_PAD * 2);
+  const cols = Math.max(2, Math.floor((usable + GUTTER) / (TARGET_CARD_WIDTH + GUTTER)));
+  const cardWidth = Math.floor((usable - GUTTER * (cols - 1)) / cols);
 
   if (loading) {
     const items = Array.from({ length: 9 });
@@ -52,11 +55,14 @@ export function GroceryCategoryGrid({ categories, loading, onSelectCategory }: P
               style={({ pressed }) => [
                 styles.card,
                 { width: cardWidth, height: TARGET_HEIGHT, backgroundColor: bg, marginBottom: GUTTER },
+                selectedKey === c.key && styles.selected,
                 pressed && styles.pressed,
               ]}
             >
               <View style={styles.iconWrap}>
-                {c.image ? (
+                {c.imageUrl ? (
+                  <RemoteImage uri={c.imageUrl} fallbackLabel={c.label} style={styles.catImage} />
+                ) : c.image ? (
                   <Image source={c.image} style={styles.catImage} resizeMode="contain" />
                 ) : (
                   <Text style={styles.emoji}>{c.emoji ?? "🛒"}</Text>
@@ -86,31 +92,37 @@ const styles = StyleSheet.create({
     columnGap: GUTTER,
   },
   card: {
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#E8E3DE",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 4,
-    paddingVertical: 6,
-    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+    shadowColor: "#20150F",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
+  selected: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.primaryMuted, elevation: 3 },
   iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.6)",
+    backgroundColor: "rgba(255,255,255,0.78)",
   },
-  catImage: { width: 42, height: 42 },
-  emoji: { fontSize: 26, lineHeight: 30 },
+  catImage: { width: 46, height: 46 },
+  emoji: { fontSize: 28, lineHeight: 32 },
   label: {
     ...typography.captionStrong,
     color: colors.dark,
-    fontSize: 11.5,
+    fontSize: 12,
     textAlign: "center",
     lineHeight: 14,
   },

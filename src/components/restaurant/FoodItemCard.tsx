@@ -42,7 +42,7 @@ export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecre
           ) : null}
         </View>
 
-        <Text style={styles.name}>{item.name}</Text>
+        <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
 
         <View style={styles.priceRow}>
           <Text style={styles.price}>₹{item.price}</Text>
@@ -90,7 +90,7 @@ export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecre
           </View>
         )}
 
-        {item.available && hasChoices ? <Text style={styles.customisable}>customisable</Text> : null}
+        {item.available && hasChoices ? <Text style={styles.customisable}>Customisable</Text> : null}
       </View>
     </View>
   );
@@ -101,30 +101,30 @@ function formatCount(count: number): string {
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", gap: spacing.lg, paddingVertical: spacing.xl, borderBottomWidth: 1, borderBottomColor: colors.border },
+  card: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   cardUnavailable: { opacity: 0.55 },
-  info: { flex: 1, gap: 5 },
+  info: { flex: 1, minWidth: 0, gap: 6, paddingRight: spacing.xs },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  bestsellerPill: { backgroundColor: colors.warningMuted, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  bestsellerPill: { backgroundColor: colors.warningMuted, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill },
   bestsellerText: { color: "#B45309", fontSize: 9, fontWeight: "800", letterSpacing: 0.3 },
-  name: { ...typography.h3, fontSize: 16 },
+  name: { ...typography.h3, fontSize: 15, lineHeight: 20 },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   price: { ...typography.bodyStrong, fontSize: 15 },
   divider: { color: colors.border },
   rating: { ...typography.caption, color: colors.success, fontWeight: "700" },
-  description: { ...typography.caption, lineHeight: 17, marginTop: 2 },
-  actionCol: { width: 116, alignItems: "center" },
-  photo: { width: 116, height: 96, borderRadius: radius.md },
-  controlWrap: { width: 116, height: 34, marginTop: -18, alignItems: "center" },
+  description: { ...typography.caption, color: colors.muted, lineHeight: 17, marginTop: 1 },
+  actionCol: { width: 108, alignItems: "center" },
+  photo: { width: 108, height: 88, borderRadius: radius.md, backgroundColor: colors.background },
+  controlWrap: { width: 108, height: 34, marginTop: 6, alignItems: "center" },
   control: { position: "absolute", width: "100%", alignItems: "center" },
   addBtn: {
     backgroundColor: colors.surface,
     borderWidth: 1.5,
-    borderColor: colors.border,
+    borderColor: colors.primary,
     borderRadius: radius.sm,
     paddingVertical: 8,
     paddingHorizontal: spacing.lg,
-    minWidth: 96,
+    minWidth: 88,
     alignItems: "center",
     shadowColor: "#000",
     shadowOpacity: 0.08,
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    width: 104,
+    width: 100,
     height: 34,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
