@@ -7,6 +7,7 @@ type Props = {
   bill: BillBreakdown;
   couponCode: string | null;
   packagingFee?: number;
+  giftNote?: string | null;
 };
 
 function Row({ label, value, strong, highlight }: { label: string; value: number; strong?: boolean; highlight?: boolean }) {
@@ -20,7 +21,7 @@ function Row({ label, value, strong, highlight }: { label: string; value: number
   );
 }
 
-export function BillSummary({ bill, couponCode, packagingFee = 0 }: Props) {
+export function BillSummary({ bill, couponCode, packagingFee = 0, giftNote = null }: Props) {
   const savings = bill.restaurantDiscount + bill.couponDiscount;
   return (
     <View style={styles.card}>
@@ -34,6 +35,14 @@ export function BillSummary({ bill, couponCode, packagingFee = 0 }: Props) {
           <Text style={styles.savingsText}>
             You saved ₹{savings} on this order
           </Text>
+        </View>
+      ) : null}
+      {giftNote ? (
+        <View style={styles.savings}>
+          <View style={styles.savingsIcon}>
+            <Icon name="offer" size={16} color="#B45309" />
+          </View>
+          <Text style={styles.savingsText}>{giftNote}</Text>
         </View>
       ) : null}
 

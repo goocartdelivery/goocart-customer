@@ -5,7 +5,18 @@ export type ServiceProductCategory = { key:string; label:string; imageUrl:string
 export type ServicePricing = { service:string; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };
 export type ServiceOrderPartner = { id:string; name:string|null; photoUrl?:string|null; vehicleType?:string|null; vehicleNumber?:string|null; partnerRating?:number|null };
 export type ServiceOrder = { id:string; reference:string; service:string; vendorName:string; status:string; total:number; details:Record<string,unknown>; partner:ServiceOrderPartner|null; createdAt:string; updatedAt:string };
-export type FarePreview = { distanceKm:number; baseFare:number; perKm:number; platformFee:number; fare:number; regularTotal:number; total:number; firstRidePromo?:{eligible:boolean;applied:boolean;total:number|null;maxDistanceKm:number;discount:number;label:string|null} };
+export type FarePreview = {
+  distanceKm:number;
+  baseFare:number;
+  perKm:number;
+  platformFee:number;
+  fare:number;
+  regularTotal:number;
+  total:number;
+  couponCode?: string | null;
+  coupon?: { applied:boolean; discount:number; label:string; type?:string } | null;
+  firstRidePromo?:{eligible:boolean;applied:boolean;total:number|null;maxDistanceKm:number|null;discount:number;label:string|null};
+};
 
 export const serviceOrderService = {
   async products(key:string, opts?: { category?: string }) {
@@ -15,11 +26,12 @@ export const serviceOrderService = {
   // Distance and fare are calculated server-side (this previews exactly what
   // booking will charge). Pickup/drop coordinates come from the map picker,
   // so the server can skip re-geocoding the address text entirely.
-  async farePreview(service:string,pickup:string,drop:string,pickupCoords?:{latitude:number;longitude:number},dropCoords?:{latitude:number;longitude:number}){
+  async farePreview(service:string,pickup:string,drop:string,pickupCoords?:{latitude:number;longitude:number},dropCoords?:{latitude:number;longitude:number},couponCode?:string){
     return apiGet<FarePreview>("/api/v1/customer/services/fare-preview",{
       service,pickup,drop,
       pickupLat:pickupCoords?.latitude,pickupLng:pickupCoords?.longitude,
       dropLat:dropCoords?.latitude,dropLng:dropCoords?.longitude,
+      ...(couponCode ? { couponCode } : {}),
     });
   },
   async place(body:unknown){ return (await apiPost<{order:ServiceOrder}>("/api/v1/customer/service-orders",body)).order; },

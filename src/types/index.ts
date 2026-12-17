@@ -123,6 +123,7 @@ export type CartLineItem = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  categoryKey?: string | null;
   selectedVariant?: SelectedVariant;
   selectedAddons: SelectedAddon[];
   isFreeGift?: boolean;
@@ -151,6 +152,7 @@ export type StoreCartLineItem = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  category?: string | null;
   /** Identifies a fixed-price banner combo item in the cart. */
   comboPackId?: string | null;
   // Prescription medicines show an Rx badge in the cart and are validated
@@ -175,10 +177,13 @@ export type Coupon = {
   code: string;
   title: string;
   description: string;
-  type: "PERCENT" | "FLAT" | "FREE_DELIVERY";
+  service?: "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
+  type: "PERCENT" | "FLAT" | "FREE_DELIVERY" | "FREE_ITEM" | "FIXED_FARE";
   value: number;
   minOrder: number;
   maxDiscount?: number | null;
+  firstOrderOnly?: boolean;
+  maxDistanceKm?: number | null;
   // Optional dietary scoping for offer banners ("veg" | "non-veg"). Real
   // backend coupons carry no foodType (they apply platform-wide) so they always
   // show; mock offers use it to honour the existing veg filter when active.
@@ -199,6 +204,14 @@ export type Coupon = {
     veg: boolean;
     imageUrl: string | null;
   }[];
+  targetProductIds?: string[];
+  targetProductNames?: string[];
+  triggerCategoryKeys?: string[];
+  giftFoodItemIds?: string[];
+  giftProductIds?: string[];
+  giftLabel?: string;
+  giftQuantity?: number;
+  giftCategoryKey?: string;
   showOnHome: boolean;
 };
 

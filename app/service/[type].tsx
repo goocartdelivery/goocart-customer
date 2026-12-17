@@ -42,11 +42,13 @@ export default function ServiceScreen(){
   const [checkingFare,setCheckingFare]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [couponCode,setCouponCode]=useState("");
+  const [appliedCoupon,setAppliedCoupon]=useState("");
   const [activeJob,setActiveJob]=useState<ServiceOrder|null>(null);
   const [checkingActiveJob,setCheckingActiveJob]=useState(true);
   const fareRequestSeq=useRef(0);
   const isJob=service==="BIKE_TAXI"||service==="PARCEL";
-  const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
+  const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}|${appliedCoupon}`;
   const previewIsCurrent=preview!==null&&previewFor===tripKey;
 
   useEffect(()=>{
@@ -81,7 +83,7 @@ export default function ServiceScreen(){
     setCheckingFare(true);
     void(async()=>{
       try{
-        const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop);
+        const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,appliedCoupon||undefined);
         if(fareRequestSeq.current!==seq)return;
         setPreview(result);setPreviewFor(tripKey);
       }catch(e){
@@ -92,7 +94,7 @@ export default function ServiceScreen(){
         if(fareRequestSeq.current===seq)setCheckingFare(false);
       }
     })();
-  },[isJob,pickup,drop,tripKey,previewFor,service]);
+  },[isJob,pickup,drop,tripKey,previewFor,service,appliedCoupon]);
 
   const storeCount = storeItems.reduce((sum, i) => sum + i.quantity, 0);
   const qtyFor = (id: string) => storeItems.filter((i) => i.productId === id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
@@ -115,7 +117,7 @@ export default function ServiceScreen(){
     const seq=++fareRequestSeq.current;
     setCheckingFare(true);setError("");
     try{
-      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop);
+      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,appliedCoupon||undefined);
       if(fareRequestSeq.current!==seq)return;
       setPreview(result);setPreviewFor(tripKey);
     }catch(e){
@@ -123,6 +125,26 @@ export default function ServiceScreen(){
       setPreview(null);setPreviewFor(null);setError(e instanceof Error?e.message:"Could not calculate a fare for these locations");
     }
     finally{if(fareRequestSeq.current===seq)setCheckingFare(false);}
+  };
+  const applyRideCoupon=async()=>{
+    if(!pickup||!drop){setError("Set both a pickup and drop location.");return;}
+    const code=couponCode.trim().toUpperCase();
+    if(!code){setAppliedCoupon("");setPreview(null);setPreviewFor(null);return;}
+    const seq=++fareRequestSeq.current;
+    setCheckingFare(true);setError("");
+    try{
+      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,code);
+      if(fareRequestSeq.current!==seq)return;
+      setAppliedCoupon(code);
+      setPreview(result);
+      setPreviewFor(`${pickup.latitude},${pickup.longitude}|${drop.latitude},${drop.longitude}|${code}`);
+    }catch(e){
+      if(fareRequestSeq.current!==seq)return;
+      setAppliedCoupon("");
+      setError(e instanceof Error?e.message:"Could not apply this coupon");
+    }finally{
+      if(fareRequestSeq.current===seq)setCheckingFare(false);
+    }
   };
   const book=async()=>{
     if(!user){router.push({pathname:"/login",params:{returnTo:`/service/${service}`}});return;}
@@ -136,9 +158,10 @@ export default function ServiceScreen(){
         service:API_KEY[service],pickup:pickup!.address,drop:drop!.address,packageType,
         pickupLatitude:pickup!.latitude,pickupLongitude:pickup!.longitude,
         dropLatitude:drop!.latitude,dropLongitude:drop!.longitude,
+        ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
       });
       Alert.alert("Confirmed",`${order.reference} has been created for ₹${order.total}.`,[{text:"View activity",onPress:()=>router.replace("/(tabs)/activity")}]);
-      setPreview(null);setPreviewFor(null);
+      setPreview(null);setPreviewFor(null);setAppliedCoupon("");setCouponCode("");
     }catch(e){setError(e instanceof Error?e.message:"Could not place this request");}
     finally{setBusy(false);}
   };
@@ -152,12 +175,16 @@ export default function ServiceScreen(){
       <LocationRow label="Drop" value={drop} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"drop"}});}}/>
       {pickup&&drop?<RideMapPreview pickup={pickup} drop={drop} height={165}/>:null}
       {service==="PARCEL"?<Field label="Package type" value={packageType} onChangeText={setPackageType} placeholder="e.g. Small package, Documents"/>:null}
+      <Field label="Coupon code (optional)" value={couponCode} onChangeText={(v)=>{setCouponCode(v.toUpperCase());if(appliedCoupon){setAppliedCoupon("");setPreview(null);setPreviewFor(null);}}} placeholder="e.g. FIRST9" autoCapitalize="characters"/>
+      {couponCode.trim()?<PrimaryButton label={checkingFare?"Checking…":appliedCoupon?"Coupon applied":"Apply coupon"} variant="outline" onPress={()=>void applyRideCoupon()} disabled={checkingFare||!pickup||!drop}/>:null}
       {activeJob?<View style={styles.activeNotice}><Icon name="time" size={18} color={colors.warning}/><View style={{flex:1,gap:2}}><Text style={styles.activeTitle}>You have an active {activeJob.service.toLowerCase()}</Text><Text style={styles.cardSubtitle}>Complete it before booking another.</Text></View><Text onPress={()=>router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={styles.activeAction}>VIEW</Text></View>:null}
       {error?<View style={styles.errorBox}><Icon name="alert" size={16} color={colors.error}/><Text style={styles.error}>{error}</Text></View>:null}
       {previewIsCurrent&&preview&&!activeJob?<View style={styles.quote}>
         <View>
           <Text style={styles.quoteDistance}>{preview.distanceKm} km route</Text>
           <Text style={styles.quoteBreakdown}>₹{preview.baseFare} base · ₹{preview.perKm}/km · ₹{preview.platformFee} fee</Text>
+          {preview.coupon?.applied?<Text style={styles.promoLabel}>{preview.coupon.label}</Text>:null}
+          {!preview.coupon?.applied&&preview.firstRidePromo?.applied&&preview.firstRidePromo.label?<Text style={styles.promoLabel}>{preview.firstRidePromo.label}</Text>:null}
         </View>
         <Text style={styles.quoteTotal}>₹{preview.total}</Text>
       </View>:<Text style={typography.caption}>Check the fare before booking — distance is calculated from your addresses.</Text>}
@@ -215,6 +242,7 @@ const styles=StyleSheet.create({
   quote:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:colors.successMuted,borderWidth:1,borderColor:"#BBE5C7",borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},
   quoteDistance:{...typography.captionStrong,color:colors.success},
   quoteBreakdown:{...typography.caption,color:colors.muted,marginTop:4},
+  promoLabel:{...typography.captionStrong,color:colors.primary,marginTop:6},
   quoteTotal:{fontSize:26,fontWeight:"900",color:colors.text},
   activeNotice:{flexDirection:"row",alignItems:"center",gap:spacing.sm,padding:spacing.md,borderRadius:radius.md,borderWidth:1,borderColor:colors.warningMuted,backgroundColor:"#FFFBEB"},
   activeTitle:{...typography.captionStrong,color:colors.text},

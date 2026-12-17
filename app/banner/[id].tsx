@@ -220,7 +220,7 @@ export default function BannerOfferScreen() {
 
   const addVegetableCombo = () => {
     if (!data || !comboComplete) return;
-    addStoreComboPack(selectedComboProducts.map(storeRef), data.banner.id, comboPrice);
+    addStoreComboPack(selectedComboProducts.map(storeRef), data.banner.id, comboPrice, { maxItems: 15 });
     showToast("15 vegetables added to your cart.");
   };
 

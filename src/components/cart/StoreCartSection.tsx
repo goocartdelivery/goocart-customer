@@ -49,7 +49,7 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
         {item.comboPackId ? <Text style={styles.comboIncluded}>Included · {item.variantName || item.unit || ""} ₹{item.unitPrice}</Text> : <Text style={styles.unitPrice}>{item.variantName ? `${item.variantName} · ` : item.unit ? `${item.unit} · ` : ""}₹{item.unitPrice}</Text>}
       </View>
       <View style={styles.actions}>
-        {item.comboPackId ? <Text style={styles.comboQuantity}>Qty 1</Text> : (
+        {item.comboPackId ? <Text style={styles.comboQuantity}>Qty {item.quantity}</Text> : (
           <>
             <Pressable onPress={() => onRemove(item.lineId)} style={styles.removeBtn} hitSlop={8}>
               <Icon name="close" size={14} color={colors.muted} />

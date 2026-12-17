@@ -24,7 +24,9 @@ export default function StoreCheckoutScreen() {
   const user = useAuthStore((s) => s.user);
   const items = useStoreCartStore((s) => s.items);
   const tip = useStoreCartStore((s) => s.tip);
-  const bannerId = useStoreCartStore((s) => s.comboPack?.bannerId ?? s.bannerId);
+  const couponCode = useStoreCartStore((s) => s.couponCode);
+  const bannerId = useStoreCartStore((s) => s.bannerId);
+  const comboPack = useStoreCartStore((s) => s.comboPack);
   const clear = useStoreCartStore((s) => s.clear);
   const bill = useStoreCartBill();
   const selectedAddress = useSelectedAddress();
@@ -59,6 +61,7 @@ export default function StoreCheckoutScreen() {
     setError("");
     setBusy(true);
     try {
+      const comboOfferId = comboPack?.comboOfferId || null;
       const order = await serviceOrderService.place({
         service: items[0].service,
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, ...(i.variantId ? { variantId: i.variantId } : {}) })),
@@ -66,7 +69,12 @@ export default function StoreCheckoutScreen() {
         address,
         paymentMethod: method,
         prescriptionProvided,
-        ...(bannerId ? { bannerId } : {}),
+        ...(couponCode ? { couponCode } : {}),
+        ...(comboOfferId
+          ? { comboOfferId, comboProductIds: comboPack?.productIds ?? [] }
+          : bannerId || comboPack?.bannerId
+            ? { bannerId: bannerId || comboPack?.bannerId }
+            : {}),
       });
       clear();
       Alert.alert("Order Confirmed", `${order.reference} has been placed for ₹${order.total}.`, [

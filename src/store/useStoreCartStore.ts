@@ -19,10 +19,24 @@ export type StoreProductRef = {
   name: string;
   imageUrl?: string | null;
   price: number;
+  /** Included units when this SKU is part of a Pick-N combo pack. */
+  quantity?: number;
   variantId?: string;
   variantName?: string;
   unit?: string | null;
+  category?: string | null;
   prescriptionRequired?: boolean;
+};
+
+export type StoreComboPack = {
+  /** Pack id used as comboPackId on lines (combo offer id or legacy banner id). */
+  bannerId: string;
+  price: number;
+  productIds: string[];
+  /** How many distinct products the pack requires. Defaults to 15 for legacy banner combos. */
+  maxItems: number;
+  /** When set, checkout sends comboOfferId instead of (or in addition to) bannerId. */
+  comboOfferId?: string | null;
 };
 
 // Backend `Product.service` is title-cased ("Grocery"); the frontend ServiceType
@@ -50,20 +64,25 @@ function comboStoreLineId(bannerId: string, productId: string, variantId?: strin
 // screen (Grocery/Veg/Mart/Medicine) can hand it straight to the shared store
 // cart. The prescription flag travels with the line so Rx products stay tagged
 // even after a re-add.
-export function storeProductRef(p: { id: string; service: string; name: string; imageUrl?: string | null; price: number; variantId?: string; variantName?: string; unit?: string | null; prescriptionRequired?: boolean }): StoreProductRef {
-  return { productId: p.id, service: p.service, name: p.name, imageUrl: p.imageUrl, price: p.price, variantId: p.variantId, variantName: p.variantName, unit: p.unit, prescriptionRequired: p.prescriptionRequired ?? false };
+export function storeProductRef(p: { id: string; service: string; name: string; imageUrl?: string | null; price: number; quantity?: number; variantId?: string; variantName?: string; unit?: string | null; category?: string | null; prescriptionRequired?: boolean }): StoreProductRef {
+  return { productId: p.id, service: p.service, name: p.name, imageUrl: p.imageUrl, price: p.price, quantity: p.quantity, variantId: p.variantId, variantName: p.variantName, unit: p.unit, category: p.category ?? null, prescriptionRequired: p.prescriptionRequired ?? false };
 }
 
 type StoreCartState = {
   items: StoreCartLineItem[];
   couponCode: string | null;
   tip: number;
-  comboPack: { bannerId: string; price: number; productIds: string[] } | null;
+  comboPack: StoreComboPack | null;
   /** Attribution for first-N banner offers — sent with store checkout. */
   bannerId: string | null;
 
   addItem: (product: StoreProductRef) => void;
-  addComboPack: (products: StoreProductRef[], bannerId: string, price: number) => void;
+  addComboPack: (
+    products: StoreProductRef[],
+    bannerId: string,
+    price: number,
+    opts?: { maxItems?: number; comboOfferId?: string | null },
+  ) => void;
   updateQty: (lineId: string, delta: number) => void;
   removeLine: (lineId: string) => void;
   applyCoupon: (code: string) => void;
@@ -114,6 +133,7 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
             quantity: 1,
             unitPrice: product.price,
             lineTotal: product.price,
+            category: product.category ?? null,
             prescriptionRequired: product.prescriptionRequired ?? false,
           },
         ];
@@ -121,15 +141,17 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
     persist(get());
   },
 
-  addComboPack: (products, bannerId, price) => {
+  addComboPack: (products, bannerId, price, opts) => {
     const state = get();
     const selected = products.filter((product) => normalizeStoreService(product.service) !== "OTHER");
-    if (selected.length !== 15) return;
+    const maxItems = Math.max(1, Math.floor(opts?.maxItems ?? 15));
+    if (selected.length !== maxItems) return;
     // A combo has its own cart lines. Keep separately purchased vegetables
     // untouched so the customer can add extra quantities outside the pack.
     const packItems = state.items.filter((item) => !item.comboPackId);
     for (const product of selected) {
       const service = normalizeStoreService(product.service);
+      const quantity = Math.max(1, Math.min(20, Math.floor(product.quantity ?? 1)));
       const lineId = comboStoreLineId(bannerId, product.productId, product.variantId);
       const comboLine: StoreCartLineItem = {
         lineId,
@@ -140,15 +162,25 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
         service: service as StoreCartLineItem["service"],
         name: product.name,
         imageUrl: product.imageUrl ?? null,
-        quantity: 1,
+        quantity,
         unitPrice: product.price,
-        lineTotal: product.price,
+        lineTotal: Math.round(product.price * quantity),
         prescriptionRequired: product.prescriptionRequired ?? false,
         comboPackId: bannerId,
       };
       packItems.push(comboLine);
     }
-    set({ items: packItems, bannerId, comboPack: { bannerId, price: Math.max(0, price), productIds: selected.map((product) => product.productId) } });
+    set({
+      items: packItems,
+      bannerId: opts?.comboOfferId ? state.bannerId : bannerId,
+      comboPack: {
+        bannerId,
+        price: Math.max(0, price),
+        productIds: selected.map((product) => product.productId),
+        maxItems,
+        comboOfferId: opts?.comboOfferId ?? null,
+      },
+    });
     persist(get());
   },
 
@@ -203,7 +235,14 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
           ? { ...item, lineId: comboStoreLineId(item.comboPackId, item.productId, item.variantId) }
           : item,
       );
-      set({ items, couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0, bannerId: saved.bannerId ?? null, comboPack: saved.comboPack ?? null });
+      const comboPack = saved.comboPack
+        ? {
+            ...saved.comboPack,
+            maxItems: Math.max(1, Math.floor(saved.comboPack.maxItems ?? saved.comboPack.productIds?.length ?? 15)),
+            comboOfferId: saved.comboPack.comboOfferId ?? null,
+          }
+        : null;
+      set({ items, couponCode: saved.couponCode ?? null, tip: saved.tip ?? 0, bannerId: saved.bannerId ?? null, comboPack });
     } catch {
       // A corrupt store cart is discarded rather than blocking app start.
     }
@@ -224,10 +263,14 @@ export function useStoreCartBill(): StoreCartBill {
   const settings = usePricingStore((s) => s.settings);
   return useMemo(() => {
     const itemTotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+    const required = comboPack?.maxItems ?? 15;
     const comboItems = comboPack
-      ? items.filter((item) => comboPack.productIds.includes(item.productId) && item.comboPackId === comboPack.bannerId && item.quantity === 1)
+      ? items.filter((item) => comboPack.productIds.includes(item.productId) && item.comboPackId === comboPack.bannerId)
       : [];
-    const comboGross = comboItems.length === 15 ? comboItems.reduce((sum, item) => sum + item.lineTotal, 0) : 0;
+    const comboGross =
+      comboItems.length === required && comboItems.length === (comboPack?.productIds.length ?? 0)
+        ? comboItems.reduce((sum, item) => sum + item.lineTotal, 0)
+        : 0;
     const couponDiscount = comboGross > 0 ? Math.max(0, comboGross - comboPack!.price) : 0;
     const payableItems = Math.max(0, itemTotal - couponDiscount);
     const deliveryFee = settings.deliveryFee;

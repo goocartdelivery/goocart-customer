@@ -8,6 +8,7 @@ import { ServiceTabs } from "@/components/home/ServiceTabs";
 import { ServiceSubcategoryStrip } from "@/components/home/ServiceSubcategoryStrip";
 import { BrandsSection } from "@/components/home/BrandsSection";
 import { OffersSection } from "@/components/home/OffersSection";
+import { ComboOfferSection } from "@/components/home/ComboOfferSection";
 import { StoresSection } from "@/components/home/StoresSection";
 import { ProductSection } from "@/components/home/ProductSection";
 import { JobBookingCard } from "@/components/home/JobBookingCard";
@@ -488,6 +489,8 @@ function ProductContent({
       <View style={styles.section}>
         <RecommendedSection category={serviceToRecCategory(config.type)} />
       </View>
+
+      {config.type === "VEGETABLES" ? <ComboOfferSection /> : null}
 
       {products.length > 0 ? (
         <View style={styles.section}>

@@ -22,8 +22,8 @@ import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/us
 import { usePricingStore } from "@/store/usePricingStore";
 import { useCatalogStore } from "@/store/useCatalogStore";
 import { useSelectedAddress } from "@/store/useAddressStore";
-import { validateCoupon } from "@/services/CouponService";
-import { couponEligibility } from "@/services/PricingService";
+import { validateCoupon, validateStoreCoupon } from "@/services/CouponService";
+import { couponEligibility, couponGiftLabel } from "@/services/PricingService";
 import { restaurantService } from "@/services/RestaurantService";
 import { confirmAction } from "@/utils/confirm";
 import { CartLineItem, Restaurant } from "@/types";
@@ -65,15 +65,20 @@ export default function CartScreen() {
   const totalItems = useCartItemCount();
   const storeItemCount = useStoreCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
   const storeItems = useStoreCartStore((s) => s.items);
+  const storeCouponCode = useStoreCartStore((s) => s.couponCode);
   const storeBill = useStoreCartBill();
   const storeAdd = useStoreCartStore((s) => s.addItem);
   const storeUpdateQty = useStoreCartStore((s) => s.updateQty);
   const storeRemove = useStoreCartStore((s) => s.removeLine);
   const storeClear = useStoreCartStore((s) => s.clear);
+  const storeApplyCoupon = useStoreCartStore((s) => s.applyCoupon);
+  const storeRemoveCoupon = useStoreCartStore((s) => s.removeCoupon);
 
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponNotice, setCouponNotice] = useState("");
+  const [storeCouponInput, setStoreCouponInput] = useState("");
+  const [storeCouponError, setStoreCouponError] = useState("");
   const [customTip, setCustomTip] = useState("");
   const [hideFreeDelivery, setHideFreeDelivery] = useState(false);
   const [cartTab, setCartTab] = useState<"FOOD" | "STORE">("FOOD");
@@ -269,6 +274,28 @@ export default function CartScreen() {
       "Clear",
     );
   };
+  const submitStoreCoupon = (code?: string) => {
+    const rawCode = (code ?? storeCouponInput).trim();
+    if (!rawCode) {
+      setStoreCouponError("Enter a coupon code.");
+      return;
+    }
+    const result = validateStoreCoupon(
+      coupons,
+      rawCode,
+      storeItems.map((i) => ({ productId: i.productId, category: i.category, lineTotal: i.lineTotal, service: i.service })),
+      storeCouponCode,
+    );
+    if (!result.ok) {
+      setStoreCouponError(result.message);
+      return;
+    }
+    animate();
+    storeApplyCoupon(result.coupon.code);
+    setStoreCouponError("");
+    setStoreCouponInput("");
+  };
+
   const goToStoreCheckout = () => {
     if (!user) {
       router.push({ pathname: "/login", params: { returnTo: "/checkout/store" } });
@@ -276,6 +303,22 @@ export default function CartScreen() {
     }
     router.push("/checkout/store");
   };
+
+  const appliedFoodCoupon = couponCode ? coupons.find((c) => c.code.toLowerCase() === couponCode.toLowerCase()) ?? null : null;
+  const foodGiftNote = couponGiftLabel(appliedFoodCoupon);
+  const storeSuggestions: CouponSuggestion[] = coupons
+    .filter((c) => c.service && ["Grocery", "Vegetables", "Mart", "Medicine", "Meat"].includes(c.service))
+    .slice(0, 4)
+    .map((c) => ({
+      code: c.code,
+      title: c.title || c.description || c.code,
+      available: validateStoreCoupon(
+        coupons,
+        c.code,
+        storeItems.map((i) => ({ productId: i.productId, category: i.category, lineTotal: i.lineTotal })),
+        storeCouponCode,
+      ).ok,
+    }));
 
   const addMore = () => {
     if (restaurantId) router.push({ pathname: "/food/restaurant/[id]", params: { id: restaurantId } });
@@ -354,7 +397,7 @@ export default function CartScreen() {
                     }}
                   />
 
-                  <BillSummary bill={bill} couponCode={couponCode} />
+                  <BillSummary bill={bill} couponCode={couponCode} giftNote={foodGiftNote ? `Coupon includes ${foodGiftNote}` : null} />
 
                   <CheckoutBar itemCount={totalItems} total={bill.total} savings={savings} onPress={proceedToCheckout} />
                 </>
@@ -365,18 +408,38 @@ export default function CartScreen() {
           ) : (
             <View style={styles.domain}>
               {storeHasItems ? (
-                <StoreCartSection
-                  items={storeItems}
-                  bill={storeBill}
-                  onInc={handleStoreInc}
-                  onDec={(lineId) => {
-                    animate();
-                    handleStoreDec(lineId);
-                  }}
-                  onRemove={handleStoreRemove}
-                  onClear={handleStoreClear}
-                  onCheckout={goToStoreCheckout}
-                />
+                <>
+                  <StoreCartSection
+                    items={storeItems}
+                    bill={storeBill}
+                    onInc={handleStoreInc}
+                    onDec={(lineId) => {
+                      animate();
+                      handleStoreDec(lineId);
+                    }}
+                    onRemove={handleStoreRemove}
+                    onClear={handleStoreClear}
+                    onCheckout={goToStoreCheckout}
+                  />
+                  <CouponSection
+                    appliedCode={storeCouponCode}
+                    inputValue={storeCouponInput}
+                    error={storeCouponError}
+                    suggestions={storeSuggestions}
+                    savings={0}
+                    onInputChange={(t) => {
+                      setStoreCouponInput(t);
+                      setStoreCouponError("");
+                    }}
+                    onApply={() => submitStoreCoupon()}
+                    onRemove={() => {
+                      animate();
+                      storeRemoveCoupon();
+                    }}
+                    onApplySuggestion={(code) => submitStoreCoupon(code)}
+                    onViewAll={() => router.push("/(tabs)/home")}
+                  />
+                </>
               ) : (
                 <EmptyCart mode="store" onExplore={() => router.push("/(tabs)/home")} />
               )}

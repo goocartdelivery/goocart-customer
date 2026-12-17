@@ -53,10 +53,18 @@ export function couponEligibility(coupon: Coupon | null, restaurantId: string | 
 export function couponDiscount(coupon: Coupon | null, discountBase: number): number {
   if (!coupon) return 0;
   if (discountBase < coupon.minOrder) return 0;
-  if (coupon.type === "FREE_DELIVERY") return 0;
+  if (coupon.type === "FREE_DELIVERY" || coupon.type === "FREE_ITEM" || coupon.type === "FIXED_FARE") return 0;
   if (coupon.type === "FLAT") return Math.min(coupon.value, discountBase);
   const pct = (discountBase * coupon.value) / 100;
   return Math.round(coupon.maxDiscount ? Math.min(pct, coupon.maxDiscount) : pct);
+}
+
+export function couponGiftLabel(coupon: Coupon | null): string | null {
+  if (!coupon || coupon.type !== "FREE_ITEM") return null;
+  const qty = coupon.giftQuantity && coupon.giftQuantity > 1 ? `${coupon.giftQuantity}× ` : "";
+  if (coupon.giftLabel) return `${qty}${coupon.giftLabel}`;
+  if (coupon.giftCategoryKey) return `${qty}free from ${coupon.giftCategoryKey}`;
+  return `${qty}free item`;
 }
 
 /**
