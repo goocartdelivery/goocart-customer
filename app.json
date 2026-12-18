@@ -15,7 +15,7 @@
       "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
-      "package": "com.goocart.customers",
+      "package": "com.goocart.customer",
       "googleServicesFile": "./google-services.json",
       "versionCode": 10,
       "adaptiveIcon": {
