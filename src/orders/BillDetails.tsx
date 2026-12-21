@@ -15,11 +15,12 @@ type BillSource = {
 // Renders a backend-provided bill breakdown. It NEVER re-prices or recalculates
 // anything — the numbers shown are exactly what the order response carried for
 // this order (historical amounts stay historical on completed orders).
-export function BillDetails({ bill }: { bill: BillSource }) {
+export function BillDetails({ bill, giftLabel }: { bill: BillSource; giftLabel?: string | null }) {
   const discounts = (bill.restaurantDiscount ?? 0) + (bill.couponDiscount ?? 0);
   const lines: { label: string; value: number; kind?: "discount" | "fee" }[] = [];
 
   lines.push({ label: "Item Total", value: bill.itemTotal });
+  if (giftLabel) lines.push({ label: giftLabel, value: 0, kind: "discount" });
   if (bill.restaurantDiscount && bill.restaurantDiscount > 0) lines.push({ label: "Restaurant Discount", value: -bill.restaurantDiscount, kind: "discount" });
   if (bill.couponDiscount && bill.couponDiscount > 0) lines.push({ label: "Coupon Discount", value: -bill.couponDiscount, kind: "discount" });
   if (bill.deliveryFee) lines.push({ label: "Delivery Fee", value: bill.deliveryFee, kind: "fee" });

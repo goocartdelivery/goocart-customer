@@ -76,10 +76,24 @@ function buildPreviewHtml(
 // OSM + Leaflet preview — works on web and Android without a Google Maps API key.
 export function RideMapPreview({ pickup, drop, partner, pickupLabel, dropLabel, height = 200, interactive = false, followPartner = false }: Props) {
   const mapRef = useRef<LeafletMapCanvasHandle>(null);
-  const html = useMemo(() => buildPreviewHtml(pickup, drop, partner, pickupLabel, dropLabel, interactive, followPartner), [pickup.latitude, pickup.longitude, drop.latitude, drop.longitude, pickupLabel, dropLabel, interactive, followPartner]);
+  const pickupLatitude = pickup.latitude;
+  const pickupLongitude = pickup.longitude;
+  const dropLatitude = drop.latitude;
+  const dropLongitude = drop.longitude;
+  const partnerLatitude = partner?.latitude;
+  const partnerLongitude = partner?.longitude;
+  const html = useMemo(() => buildPreviewHtml(
+    { latitude: pickupLatitude, longitude: pickupLongitude },
+    { latitude: dropLatitude, longitude: dropLongitude },
+    partnerLatitude == null || partnerLongitude == null ? null : { latitude: partnerLatitude, longitude: partnerLongitude },
+    pickupLabel,
+    dropLabel,
+    interactive,
+    followPartner,
+  ), [pickupLatitude, pickupLongitude, dropLatitude, dropLongitude, partnerLatitude, partnerLongitude, pickupLabel, dropLabel, interactive, followPartner]);
   useEffect(() => {
-    if (partner) mapRef.current?.updateMarker("partner", partner.latitude, partner.longitude);
-  }, [partner?.latitude, partner?.longitude]);
+    if (partnerLatitude != null && partnerLongitude != null) mapRef.current?.updateMarker("partner", partnerLatitude, partnerLongitude);
+  }, [partnerLatitude, partnerLongitude]);
 
   return (
     <View style={[styles.wrap, { height }]}>

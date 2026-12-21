@@ -9,13 +9,11 @@ import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { SearchResultsSkeleton } from "@/components/SkeletonBlock";
 import { colors, radius, spacing, typography } from "@/theme";
-import { restaurantService } from "@/services/RestaurantService";
+import { restaurantService, type SearchResult } from "@/services/RestaurantService";
 import { trackBehavior, trackSearch, serviceToRecCategory } from "@/services/RecommendationService";
 import { clearRecentSearches, loadRecentSearches, pushRecentSearch } from "@/services/RecentSearchesStorage";
-import { serviceConfig } from "@/constants/serviceHome";
 import { filterSearchByCategory } from "@/utils/foodFilter";
 import { ServiceType } from "@/types";
-import { SearchResult } from "@/services/RestaurantService";
 import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { useLocationStore } from "@/store/useLocationStore";
 

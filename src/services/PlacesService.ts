@@ -1,5 +1,6 @@
 import * as Location from "expo-location";
 import { SERVICE_AREA_CENTER, SERVICE_AREA_RADIUS_KM, isInsideServiceArea } from "@/constants/serviceArea";
+import { formatReadableAddress } from "@/utils/locationAddress";
 
 // Photon is an OpenStreetMap geocoder. Search uses a configured endpoint in
 // production; reverse lookup can fall back to the public instance when the
@@ -11,6 +12,21 @@ export type PlaceSuggestion = { label: string; placeId?: string; latitude?: numb
 const PHOTON_URL = process.env.EXPO_PUBLIC_PHOTON_URL?.trim().replace(/\/$/, "") || "https://photon.komoot.io";
 const PHOTON_REVERSE_URL = PHOTON_URL;
 const DEVICE_GEOCODE_TIMEOUT_MS = 5_000;
+
+function validIndianPincode(value: string | null | undefined): string {
+  const candidate = String(value ?? "").trim();
+  return /^\d{6}$/.test(candidate) ? candidate : "";
+}
+
+function agreedIndianPincode(first: string | null | undefined, second: string | null | undefined): string {
+  const primary = validIndianPincode(first);
+  const secondary = validIndianPincode(second);
+  // A disagreement usually means the coordinates fall near a mapped postal
+  // boundary. Leave the field empty for customer confirmation instead of
+  // silently saving a neighboring PIN code.
+  if (primary && secondary && primary !== secondary) return "";
+  return primary || secondary;
+}
 
 async function reverseGeocodeDeviceWithTimeout(latitude: number, longitude: number) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -111,6 +127,25 @@ export type ReverseGeocodeDetailedResult = {
   country?: string;
 };
 
+async function reverseWithDevice(latitude: number, longitude: number): Promise<ReverseGeocodeDetailedResult | null> {
+  try {
+    const [place] = await reverseGeocodeDeviceWithTimeout(latitude, longitude);
+    if (!place) return null;
+    return {
+      street: place.street || place.name || "",
+      name: place.name || "",
+      city: place.city || "",
+      state: place.region || "",
+      pincode: validIndianPincode(place.postalCode),
+      district: place.district || "",
+      county: place.subregion || "",
+      country: place.country || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function reverseWithPhoton(latitude: number, longitude: number): Promise<ReverseGeocodeDetailedResult | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
@@ -135,7 +170,7 @@ async function reverseWithPhoton(latitude: number, longitude: number): Promise<R
     const district = place.district || "";
     const county = place.county || "";
     const state = place.state || "";
-    const pincode = place.postcode || "";
+    const pincode = validIndianPincode(place.postcode);
     const country = place.country || "";
     return street || village || town || city || suburb || district || county || state || pincode || place.name
       ? { street, name: place.name || "", village, town, city, suburb, district, county, state, pincode, country }
@@ -152,27 +187,14 @@ async function reverseWithPhoton(latitude: number, longitude: number): Promise<R
 // Null means the geocoder had no row for these coordinates (a different
 // situation from "row exists but fields are sparse", which stays ok).
 export async function reverseGeocodeDetailed(latitude: number, longitude: number): Promise<ReverseGeocodeDetailedResult | null> {
-  let deviceResult: ReverseGeocodeDetailedResult | null = null;
-  try {
-    const [place] = await reverseGeocodeDeviceWithTimeout(latitude, longitude);
-    if (place) {
-      deviceResult = {
-        street: place.street || place.name || "",
-        name: place.name || "",
-        city: place.city || "",
-        state: place.region || "",
-        pincode: place.postalCode || "",
-        district: place.district || "",
-        county: place.subregion || "",
-        country: place.country || "",
-      };
-      // Continue to Photon to fill village/town/district and missing postal data.
-    }
-  } catch {
-    // Fall through to Photon when the device provider is unavailable.
-  }
-  const photonResult = await reverseWithPhoton(latitude, longitude);
+  // Ask both geocoders at once. The native result is useful on its own, while
+  // Photon fills rural locality and postal-code fields that Android often omits.
+  const [deviceResult, photonResult] = await Promise.all([
+    reverseWithDevice(latitude, longitude),
+    reverseWithPhoton(latitude, longitude),
+  ]);
   if (!photonResult) return deviceResult;
+  if (!deviceResult) return photonResult;
   return {
     ...photonResult,
     ...deviceResult,
@@ -185,7 +207,7 @@ export async function reverseGeocodeDetailed(latitude: number, longitude: number
     district: photonResult.district || deviceResult?.district || "",
     county: photonResult.county || deviceResult?.county || "",
     state: photonResult.state || deviceResult?.state || "",
-    pincode: photonResult.pincode || deviceResult?.pincode || "",
+    pincode: agreedIndianPincode(deviceResult?.pincode, photonResult.pincode),
     country: photonResult.country || deviceResult?.country || "",
   };
 }
@@ -222,82 +244,53 @@ export type OsmReverseResult = {
   county: string;
 };
 
-function uniqueAddressParts(parts: Array<string | undefined>): string[] {
-  const seen = new Set<string>();
-  return parts.map((part) => part?.trim() ?? "").filter((part) => {
-    const key = part.toLocaleLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-// Photon reverse geocoding pairs with the Leaflet/OSM map picker. If the
-// geocoder is unavailable, fall back to the device geocoder.
+// Photon and the native device geocoder work together for map picks. Photon
+// provides rural locality data; the native provider is a direct fallback.
 export async function reverseGeocodeDetailedOsm(latitude: number, longitude: number): Promise<OsmReverseResult | null> {
-  try {
-    const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: "en" });
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    let res: Response;
-    try {
-      res = await fetch(`${PHOTON_REVERSE_URL}/reverse?${params.toString()}`, { signal: controller.signal, headers: { Accept: "application/json" } });
-    } finally {
-      clearTimeout(timeout);
-    }
-    if (res.ok) {
-      const data = (await res.json()) as { features?: PhotonFeature[] };
-      const place = data.features?.[0]?.properties;
-      if (place) {
-      const street = [place.housenumber, place.street].filter(Boolean).join(" ").trim();
-      const village = place.village || "";
-      const town = place.town || "";
-      const suburb = place.suburb || "";
-      const city = place.city || place.town || place.village || place.suburb || place.locality || "";
-      const district = place.district || "";
-      const county = place.county || "";
-      const state = place.state || "";
-      const pincode = place.postcode || "";
-      const country = place.country || "";
-      const label = place.name || street || village || town || suburb || city || district || county || "Selected location";
-      const parts = uniqueAddressParts([place.name, street, village, town, suburb, city, district, county, state, pincode, country]);
-      const address = parts.join(", ") || place.name || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-      return { label, address, street, city, state, pincode, country, suburb, village, town, district, county };
-      }
-    }
-  } catch {
-    // Fall through to device geocoder.
-  }
+  // Run the independent providers together. The old fallback called
+  // reverseGeocodeDetailed(), which queried Photon a second time; its timeout
+  // then expired before a valid native geocoder result could be returned.
+  const [photon, device] = await Promise.all([
+    reverseWithPhoton(latitude, longitude),
+    reverseWithDevice(latitude, longitude),
+  ]);
+  if (!photon && !device) return null;
 
-  // The native geocoder can remain pending indefinitely on some Android
-  // devices and web previews. Bound this fallback so a map pin can still be
-  // confirmed with its exact coordinates when address lookup is unavailable.
-  let device: ReverseGeocodeDetailedResult | null = null;
-  try {
-    device = await Promise.race([
-      reverseGeocodeDetailed(latitude, longitude),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), DEVICE_GEOCODE_TIMEOUT_MS)),
-    ]);
-  } catch {
-    device = null;
-  }
-  if (!device) return null;
-  const address = uniqueAddressParts([
-    device.name, device.street, device.village, device.town, device.suburb, device.city,
-    device.district, device.county, device.state, device.pincode, device.country,
-  ]).join(", ") || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+  const place: ReverseGeocodeDetailedResult = photon && device
+    ? {
+        ...photon,
+        ...device,
+        street: device.street || photon.street,
+        name: device.name || photon.name || "",
+        village: photon.village || device.village || "",
+        town: photon.town || device.town || "",
+        city: photon.city || device.city || "",
+        suburb: photon.suburb || device.suburb || "",
+        district: photon.district || device.district || "",
+        county: photon.county || device.county || "",
+        state: photon.state || device.state || "",
+    pincode: agreedIndianPincode(device.pincode, photon.pincode),
+        country: photon.country || device.country || "",
+      }
+    : (photon || device)!;
+  const label = place.name || place.street || place.village || place.town || place.suburb || place.city || place.district || place.county || place.state || "Selected location";
+  const address = formatReadableAddress([
+    place.name, place.street, place.village, place.town, place.suburb, place.city,
+    place.district, place.county, place.state, place.pincode, place.country,
+  ]);
+  if (!address) return null;
   return {
-    label: device.name || device.street || device.village || device.town || device.suburb || device.city || device.district || "Selected location",
+    label,
     address,
-    street: device.street,
-    city: device.city,
-    state: device.state,
-    pincode: device.pincode,
-    country: "",
-    suburb: "",
-    village: device.village || "",
-    town: device.town || "",
-    district: device.district || "",
-    county: device.county || "",
+    street: place.street || "",
+    city: place.city || place.town || place.village || place.suburb || "",
+    state: place.state || "",
+    pincode: place.pincode || "",
+    country: place.country || "",
+    suburb: place.suburb || "",
+    village: place.village || "",
+    town: place.town || "",
+    district: place.district || "",
+    county: place.county || "",
   };
 }

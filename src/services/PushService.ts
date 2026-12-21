@@ -1,9 +1,10 @@
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
+import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { apiPost } from "@/services/apiClient";
 
 const LAST_TOKEN_KEY = "goocart.customer.push.token.v1";
@@ -19,18 +20,8 @@ Notifications.setNotificationHandler({
   }),
 });
 
-/**
- * Registers this device for push notifications (spec section 40) and hands
- * the token to the backend, which fans out through Expo's push service on
- * order/vendor/delivery events (see server/src/lib/push.ts).
- *
- * KNOWN LIMITATION: getExpoPushTokenAsync() needs an EAS project id, which
- * this repo does not have configured (no `expo.extra.eas.projectId` in
- * app.json — that requires running `eas init` against a real Expo account).
- * Until that's done this silently no-ops rather than throwing, so its
- * absence never breaks app start; the realtime socket channel still
- * delivers live updates while the app is open regardless.
- */
+/** Registers the signed-in customer's device token with the backend so it
+ * can send order and offer alerts through Expo push notifications. */
 export async function registerForPushNotifications(): Promise<void> {
   try {
     if (!Device.isDevice) return; // simulators/emulators cannot receive push
@@ -51,6 +42,14 @@ export async function registerForPushNotifications(): Promise<void> {
 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("default", { name: "default", importance: Notifications.AndroidImportance.DEFAULT });
+      await Notifications.setNotificationChannelAsync("promotions", {
+        name: "Promotions",
+        description: "Discounts, new offers, and campaign updates from GooCart.",
+        importance: Notifications.AndroidImportance.DEFAULT,
+        sound: "default",
+        vibrationPattern: [0, 250, 200, 250],
+        lightColor: "#FF6B35",
+      });
     }
 
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
@@ -72,10 +71,86 @@ export async function unregisterPushToken(): Promise<void> {
   }
 }
 
-type NotificationData = { type?: string; orderId?: string; status?: string };
+type NotificationData = {
+  type?: string;
+  orderId?: string;
+  status?: string;
+  bannerId?: string;
+  campaignId?: string;
+  offerTitle?: string;
+  offerDescription?: string;
+  offerCode?: string;
+  deepLink?: string;
+  notificationTitle?: string;
+  notificationBody?: string;
+};
+
+function openCampaignLink(value: string, onOpenFailure: () => void): boolean {
+  const candidate = value.trim();
+  if (!candidate) return false;
+
+  // Expo Router paths stay inside the app. Reject protocol-relative URLs so
+  // a campaign cannot turn a path into an unexpected external navigation.
+  if (candidate.startsWith("/") && !candidate.startsWith("//")) {
+    router.push(candidate as Href);
+    return true;
+  }
+
+  try {
+    const url = new URL(candidate);
+    if (url.protocol === "goocartcustomer:") {
+      const route = [url.hostname, url.pathname.replace(/^\/+/, "")].filter(Boolean).join("/");
+      if (!route) return false;
+      router.push(`/${route}${url.search}` as Href);
+      return true;
+    }
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      if (["goocartindia.com", "www.goocartindia.com", "api.goocartindia.com"].includes(url.hostname.toLowerCase())) {
+        router.push(`${url.pathname}${url.search}${url.hash}` as Href);
+        return true;
+      }
+      void Linking.openURL(url.toString()).catch(onOpenFailure);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function showCampaignDetails(data: NotificationData): void {
+  const title = data.offerTitle || data.notificationTitle || "A new GooCart offer is available";
+  const lines = [
+    data.offerDescription,
+    data.notificationBody,
+    data.offerCode ? `Offer code: ${data.offerCode}` : "",
+  ].map((line) => line?.trim()).filter((line): line is string => Boolean(line));
+  Alert.alert(title, lines.join("\n\n") || "Open GooCart to view this offer.");
+}
 
 function routeForNotification(data: NotificationData): void {
+  if (data.type === "PROMOTIONAL_CAMPAIGN") {
+    if (data.deepLink && openCampaignLink(data.deepLink, () => showCampaignDetails(data))) return;
+    showCampaignDetails(data);
+    return;
+  }
+  if (data.type === "OFFER_AVAILABLE" || data.type === "PROMOTION") {
+    if (data.bannerId) {
+      router.push({ pathname: "/banner/[id]", params: { id: data.bannerId } });
+    } else {
+      router.push("/(tabs)/home");
+    }
+    return;
+  }
   if (!data.orderId) return;
+  if (data.type === "ORDER_LOCATION_UPDATE") {
+    router.push({ pathname: "/orders/[id]/tracking", params: { id: data.orderId } });
+    return;
+  }
+  if (data.type === "SERVICE_LOCATION_UPDATE") {
+    router.push({ pathname: "/service-orders/[id]", params: { id: data.orderId } });
+    return;
+  }
   if (data.type === "ORDER_STATUS" && data.status === "DELIVERED") {
     router.push({ pathname: "/rating/[orderId]", params: { orderId: data.orderId } });
     return;
@@ -94,14 +169,23 @@ export function initNotificationDeepLinking(): () => void {
   // throws synchronously and crashes the whole app root.
   if (Platform.OS === "web") return () => {};
 
+  const handleResponse = (response: Notifications.NotificationResponse) => {
+    const content = response.notification.request.content;
+    routeForNotification({
+      ...((content.data ?? {}) as NotificationData),
+      notificationTitle: content.title ?? undefined,
+      notificationBody: content.body ?? undefined,
+    });
+  };
+
   // App was launched by tapping a notification while fully closed.
   void Notifications.getLastNotificationResponseAsync().then((response) => {
-    if (response) routeForNotification((response.notification.request.content.data ?? {}) as NotificationData);
+    if (response) handleResponse(response);
   });
 
   // App was backgrounded (not killed) when the notification was tapped.
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    routeForNotification((response.notification.request.content.data ?? {}) as NotificationData);
+    handleResponse(response);
   });
 
   return () => subscription.remove();

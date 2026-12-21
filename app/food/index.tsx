@@ -54,7 +54,6 @@ export default function FoodHomeScreen() {
   useEffect(() => {
     // load() is async: every setState inside it runs after an await, so this
     // is a plain data fetch rather than a synchronous cascading render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 

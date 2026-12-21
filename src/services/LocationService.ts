@@ -1,9 +1,11 @@
 import * as Location from "expo-location";
 import { reverseGeocodeDetailed } from "@/services/PlacesService";
+import { formatReadableAddress } from "@/utils/locationAddress";
 
 export type ResolvedLocation = {
   latitude: number;
   longitude: number;
+  label: string;
   city: string;
   region: string;
   // Street-level detail from reverse geocoding (house/building + street,
@@ -11,6 +13,14 @@ export type ResolvedLocation = {
   // the home screen, distinct from city/region which are used as a
   // fallback when reverse geocoding can't resolve anything more precise.
   address: string;
+  street?: string;
+  pincode?: string;
+  suburb?: string;
+  village?: string;
+  town?: string;
+  district?: string;
+  county?: string;
+  country?: string;
 };
 
 // Why the current location could not be resolved. Each maps to a distinct
@@ -27,17 +37,28 @@ export type LocationResolution =
   | { state: "success"; location: ResolvedLocation }
   | { state: LocationUnavailableReason };
 
-function resolvedAddress(place: Awaited<ReturnType<typeof reverseGeocodeDetailed>>, latitude: number, longitude: number): { city: string; region: string; address: string } {
+function resolvedAddress(place: Awaited<ReturnType<typeof reverseGeocodeDetailed>>): Omit<ResolvedLocation, "latitude" | "longitude"> {
   const city = place?.city || place?.town || place?.village || place?.suburb || place?.district || place?.county || "Current location";
-  const parts = [place?.name, place?.street, place?.village, place?.town, place?.suburb, place?.city, place?.district, place?.county, place?.state, place?.pincode, place?.country];
-  const seen = new Set<string>();
-  const address = parts.map((part) => part?.trim() ?? "").filter((part) => {
-    const key = part.toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).join(", ");
-  return { city, region: place?.state || "", address: address || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}` };
+  const region = place?.state || "";
+  const label = place?.name || place?.street || place?.village || place?.town || place?.suburb || place?.city || place?.district || place?.county || city;
+  const address = formatReadableAddress(
+    [place?.name, place?.street, place?.village, place?.town, place?.suburb, place?.city, place?.district, place?.county, region, place?.pincode, place?.country],
+    city !== "Current location" || region ? [city !== "Current location" ? city : "", region].filter(Boolean).join(", ") : "Address details unavailable",
+  );
+  return {
+    label,
+    city,
+    region,
+    address,
+    street: place?.street || place?.name || "",
+    pincode: place?.pincode || "",
+    suburb: place?.suburb || "",
+    village: place?.village || "",
+    town: place?.town || "",
+    district: place?.district || "",
+    county: place?.county || "",
+    country: place?.country || "",
+  };
 }
 
 // Foreground-only location, safe for Expo Go. Background tracking (needed for
@@ -68,7 +89,7 @@ class ForegroundLocationService implements LocationServiceInterface {
   // Balanced can take a long time on a cold GPS lock, especially indoors.
   // Cap it so the welcome screen can't spin forever and the UI always gets a
   // actionable answer.
-  private static readonly FIX_TIMEOUT_MS = 12_000;
+  private static readonly FIX_TIMEOUT_MS = 20_000;
 
   async requestPermission(): Promise<boolean> {
     const { status } = await Location.requestForegroundPermissionsAsync();
@@ -101,7 +122,7 @@ class ForegroundLocationService implements LocationServiceInterface {
       const fix = await this.getCoordinates();
       if (fix.state !== "success") return null;
       const place = await reverseGeocodeDetailed(fix.latitude, fix.longitude);
-      const details = resolvedAddress(place, fix.latitude, fix.longitude);
+      const details = resolvedAddress(place);
       return {
         latitude: fix.latitude,
         longitude: fix.longitude,
@@ -122,7 +143,9 @@ class ForegroundLocationService implements LocationServiceInterface {
 
       let position: Location.LocationObject;
       try {
-        position = await this.withFixTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+        // A balanced fix can be several city blocks off, which is too coarse
+        // for delivery dispatch and can resolve to another postal area.
+        position = await this.withFixTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
       } catch (e) {
         if (e instanceof Error && e.message === "location-fix-timeout") return { state: "timeout" };
         // getCurrentPositionAsync throws when the GPS provider drops
@@ -133,6 +156,9 @@ class ForegroundLocationService implements LocationServiceInterface {
 
       const { latitude, longitude } = position.coords;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return { state: "unavailable" };
+      // Never silently save a coarse network-only fix as an exact delivery
+      // address. The customer can retry or move the pin on the map instead.
+      if (Number.isFinite(position.coords.accuracy) && Number(position.coords.accuracy) > 150) return { state: "unavailable" };
       return { state: "success", latitude, longitude };
     } catch {
       return { state: "unavailable" };
@@ -153,7 +179,7 @@ class ForegroundLocationService implements LocationServiceInterface {
       if (fix.state !== "success") return { state: fix.state };
 
       const place = await reverseGeocodeDetailed(fix.latitude, fix.longitude);
-      const details = resolvedAddress(place, fix.latitude, fix.longitude);
+      const details = resolvedAddress(place);
 
       return {
         state: "success",

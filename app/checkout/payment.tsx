@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -6,12 +6,10 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { EmptyState } from "@/components/EmptyState";
 import { colors, radius, spacing, typography } from "@/theme";
-import { Icon } from "@/components/Icon";
 import { useCartBill, useCartStore } from "@/store/useCartStore";
 import { useSelectedAddress } from "@/store/useAddressStore";
 import { useOrderStore } from "@/store/useOrderStore";
 import { useAuthStore } from "@/store/useAuthStore";
-import { AuthPromptSheet } from "@/components/AuthPromptSheet";
 import { PaymentMethod, Restaurant } from "@/types";
 import { restaurantService } from "@/services/RestaurantService";
 import { ApiError } from "@/services/apiClient";
@@ -28,7 +26,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
 };
 const PAYMENT_METHOD_IDS = Object.keys(METHOD_LABEL) as PaymentMethod[];
 
-type Stage = "idle" | "processing" | "failed" | "creating" | "create_failed";
+type Stage = "idle" | "creating" | "create_failed";
 
 export default function PaymentScreen() {
   const { method } = useLocalSearchParams<{ method: PaymentMethod }>();
@@ -53,17 +51,16 @@ export default function PaymentScreen() {
   const user = useAuthStore((s) => s.user);
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
-  const [showAuthPrompt, setShowAuthPrompt] = useState(false);
-
-  const openAuthPrompt = () => setShowAuthPrompt(true);
-  const goToAuth = (mode: "login" | "signup") => {
-    setShowAuthPrompt(false);
-    router.push({ pathname: "/login", params: { returnTo: "/checkout", mode } });
-  };
+  const [restaurantLoading, setRestaurantLoading] = useState(Boolean(restaurantId));
+  const autoLaunchAttempted = useRef(false);
 
   useEffect(() => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+      setRestaurantLoading(false);
+      return;
+    }
     let cancelled = false;
+    setRestaurantLoading(true);
     restaurantService
       .getRestaurantWithMenu(restaurantId)
       .then((data) => {
@@ -71,13 +68,16 @@ export default function PaymentScreen() {
       })
       .catch(() => {
         if (!cancelled) setRestaurant(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRestaurantLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [restaurantId]);
 
-  const placeOrder = async () => {
+  const placeOrder = useCallback(async () => {
     if (!restaurantId || !restaurant || !address || items.length === 0) {
       setError(!address ? "Add or select a delivery address before placing the order." : "Your cart or restaurant details are no longer available. Please refresh and try again.");
       setStage("create_failed");
@@ -97,6 +97,11 @@ export default function PaymentScreen() {
         paymentMethod: selectedMethod,
         idempotencyKey,
         bannerId,
+        paymentPrefill: {
+          name: user?.name || address.contactName,
+          email: user?.email,
+          contact: user?.phone || address.contactPhone,
+        },
       });
       clearCart();
       router.replace({ pathname: "/orders/[id]/confirmation", params: { id: order.id } });
@@ -104,18 +109,33 @@ export default function PaymentScreen() {
       setError(e instanceof ApiError || e instanceof Error ? e.message : "We couldn't place your order. Please try again.");
       setStage("create_failed");
     }
-  };
+  }, [restaurantId, restaurant, address, items, setError, setStage, createOrder, instructions, couponCode, bill.tip, selectedMethod, idempotencyKey, user, clearCart]);
 
-  const simulateSuccess = () => void placeOrder();
-  const simulateFailure = () => setStage("failed");
+  const continueCheckout = () => void placeOrder();
+
+  // The checkout screen already collected the customer's payment choice.
+  // Launch the native Razorpay sheet as soon as the payment handoff screen is
+  // ready, instead of requiring a second tap that can look like a dead end.
+  useEffect(() => {
+    if (
+      selectedMethod === "COD" ||
+      !hasHydrated ||
+      !user ||
+      !restaurantId ||
+      restaurantLoading ||
+      autoLaunchAttempted.current
+    ) return;
+    autoLaunchAttempted.current = true;
+    void placeOrder();
+  }, [selectedMethod, hasHydrated, user, restaurantId, restaurantLoading, placeOrder]);
 
   if (stage === "creating") {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <ScreenHeader title="Payment" />
-        <View style={styles.center}>
+      <View style={styles.center}>
           <ActivityIndicator color={colors.primary} size="large" />
-          <Text style={styles.processingText}>Placing your order…</Text>
+          <Text style={styles.processingText}>{selectedMethod === "COD" ? "Placing your order…" : "Opening secure payment…"}</Text>
         </View>
       </SafeAreaView>
     );
@@ -125,7 +145,7 @@ export default function PaymentScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <ScreenHeader title="Payment" />
-        <EmptyState icon="alert" title="Order creation failed" copy={error || "We couldn't place your order. Your payment method was not charged."} />
+        <EmptyState icon="alert" title="Checkout couldn't be completed" copy={error || "We couldn't complete this order. If you completed a payment, retry once to confirm the order."} />
         <View style={styles.footer}>
           <PrimaryButton label="Try Again" onPress={() => setStage("idle")} />
         </View>
@@ -133,26 +153,9 @@ export default function PaymentScreen() {
     );
   }
 
-  if (stage === "failed") {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        <ScreenHeader title="Payment" />
-        <View style={styles.center}>
-          <Icon name="close" size={46} color={colors.error} />
-          <Text style={typography.h1}>Payment Failed</Text>
-          <Text style={styles.copy}>No money was charged.</Text>
-        </View>
-        <View style={[styles.footer, { gap: spacing.sm }]}>
-          <PrimaryButton label="Try Again" onPress={() => setStage("idle")} />
-          <PrimaryButton label="Choose Another Method" variant="outline" onPress={() => router.back()} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScreenHeader title="Payment" subtitle={METHOD_LABEL[selectedMethod]} />
+        <ScreenHeader title="Payment" subtitle={`Preferred: ${METHOD_LABEL[selectedMethod]}`} />
       <View style={styles.content}>
         <View style={styles.card}>
           <Text style={typography.h3}>Paying via {METHOD_LABEL[selectedMethod]}</Text>
@@ -163,20 +166,17 @@ export default function PaymentScreen() {
           <Text style={styles.copy}>Pay in cash when your order is delivered. No online payment is required.</Text>
         ) : (
           <View style={styles.demoBox}>
-            <Text style={styles.demoLabel}>DEMO PAYMENT</Text>
-            <Text style={styles.copy}>This is a prototype — no real payment gateway is connected yet. Use the buttons below to simulate an outcome.</Text>
+            <Text style={styles.demoLabel}>SECURE RAZORPAY CHECKOUT</Text>
+            <Text style={styles.copy}>Your final payable amount is confirmed by Goocart before the payment window opens. Your order is placed only after Razorpay confirms the payment.</Text>
           </View>
         )}
       </View>
 
       <View style={[styles.footer, { gap: spacing.sm }]}>
         {selectedMethod === "COD" ? (
-          <PrimaryButton label={`Place Order • ₹${bill.total}`} onPress={simulateSuccess} />
+          <PrimaryButton label={`Place Order • ₹${bill.total}`} onPress={continueCheckout} />
         ) : (
-          <>
-            <PrimaryButton label="Simulate Payment Success" onPress={simulateSuccess} />
-            <PrimaryButton label="Simulate Payment Failure" variant="outline" onPress={simulateFailure} />
-          </>
+          <PrimaryButton label={`Pay ₹${bill.total} with Razorpay`} onPress={continueCheckout} />
         )}
       </View>
     </SafeAreaView>

@@ -9,6 +9,7 @@ import { colors, radius, spacing, typography } from "@/theme";
 import { ensureForegroundPermission, locationService } from "@/services/LocationService";
 import { MAX_SAVED_LOCATIONS, useLocationStore } from "@/store/useLocationStore";
 import { useAuthStore } from "@/store/useAuthStore";
+import { getReadableLocationName } from "@/utils/locationAddress";
 
 export default function LocationScreen() {
   const [error, setError] = useState("");
@@ -129,7 +130,7 @@ export default function LocationScreen() {
                   <View style={[styles.labelBadge, active && styles.labelBadgeActive]}>
                     <Icon name="location" size={14} color={colors.primary} />
                     <Text style={styles.labelBadgeText} numberOfLines={1}>
-                      {loc.label || "Saved place"}
+                      {getReadableLocationName(loc.label, loc.address, loc.city)}
                     </Text>
                   </View>
                   <View style={styles.placeActions}>
@@ -147,10 +148,9 @@ export default function LocationScreen() {
                 <Text style={styles.placeAddress} numberOfLines={3}>
                   {loc.address}
                 </Text>
-                {loc.latitude != null && loc.longitude != null ? (
+                {loc.city || loc.region || loc.pincode ? (
                   <Text style={styles.placeMeta} numberOfLines={1}>
-                    {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}
-                    {loc.pincode ? `  ·  PIN ${loc.pincode}` : ""}
+                    {[loc.city, loc.region, loc.pincode ? `PIN ${loc.pincode}` : ""].filter(Boolean).join(" · ")}
                   </Text>
                 ) : null}
               </Pressable>

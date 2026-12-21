@@ -83,18 +83,15 @@ export type Restaurant = {
   imageUrl: string | null;
   rating: number;
   ratingCount: number;
-  foodRating?: number;
-  foodRatingCount?: number;
   cuisines: string[];
   deliveryTimeMin: number;
   deliveryTimeMax: number;
-  distanceKm: number | null;
+  distanceKm: number;
   priceForOne?: number | null;
   priceForTwo?: number | null;
   vegOnly: boolean;
-  // Restaurant-level dietary tag ("veg" | "non-veg"). Real backend data has no
-  // foodType field, so it's derived from vegOnly when normalizing; mock
-  // fallback data carries it explicitly. Used for the All/Veg/Non-Veg filter.
+  // Restaurant-level dietary tag ("veg" | "non-veg"). The customer API's
+  // vegOnly field is normalized to this value for the Veg filter.
   foodType?: "veg" | "non-veg";
   offers: RestaurantOffer[];
   isOpen: boolean;
@@ -123,9 +120,14 @@ export type CartLineItem = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
-  categoryKey?: string | null;
   selectedVariant?: SelectedVariant;
   selectedAddons: SelectedAddon[];
+};
+
+/** An order line returned by the server, which may include a free drink gift. */
+export type FoodOrderItem = Omit<CartLineItem, "foodItemId" | "selectedVariant"> & {
+  foodItemId: string | null;
+  selectedVariant?: SelectedVariant | null;
   isFreeGift?: boolean;
 };
 
@@ -143,6 +145,8 @@ export type CartDomain = "FOOD" | "STORE";
 export type StoreCartLineItem = {
   lineId: string;
   productId: string;
+  vendorId?: string;
+  vendorName?: string;
   variantId?: string;
   variantName?: string;
   unit?: string | null;
@@ -152,8 +156,7 @@ export type StoreCartLineItem = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
-  category?: string | null;
-  /** Identifies a fixed-price banner combo item in the cart. */
+  /** Marks a one-unit item included in a fixed-price banner combo pack. */
   comboPackId?: string | null;
   // Prescription medicines show an Rx badge in the cart and are validated
   // server-side at checkout (prescriptionProvided must be true).
@@ -177,24 +180,25 @@ export type Coupon = {
   code: string;
   title: string;
   description: string;
-  service?: "Food" | "Grocery" | "Vegetables" | "Mart" | "Medicine" | "Meat" | "Bike Taxi" | "Parcel";
   type: "PERCENT" | "FLAT" | "FREE_DELIVERY" | "FREE_ITEM" | "FIXED_FARE";
   value: number;
   minOrder: number;
-  maxDiscount?: number | null;
+  service?: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
   firstOrderOnly?: boolean;
-  maxDistanceKm?: number | null;
-  // Optional dietary scoping for offer banners ("veg" | "non-veg"). Real
-  // backend coupons carry no foodType (they apply platform-wide) so they always
-  // show; mock offers use it to honour the existing veg filter when active.
+  maxDiscount?: number | null;
+  // Optional dietary scoping for offer banners ("veg" | "non-veg"). Coupons
+  // without foodType are platform-wide.
   foodType?: "veg" | "non-veg";
-  // Optional banner image for the "Offers for You" cards. Backend coupons are
-  // text-only; mock offers include a food image.
+  // Optional banner image for the "Offers for You" cards.
   imageUrl?: string | null;
   targetRestaurantIds: string[];
   targetRestaurantNames: string[];
   targetFoodItemIds: string[];
   targetFoodItemNames: string[];
+  targetProductIds?: string[];
+  targetProductNames?: string[];
   targetFoodItems?: {
     id: string;
     restaurantId: string;
@@ -204,14 +208,6 @@ export type Coupon = {
     veg: boolean;
     imageUrl: string | null;
   }[];
-  targetProductIds?: string[];
-  targetProductNames?: string[];
-  triggerCategoryKeys?: string[];
-  giftFoodItemIds?: string[];
-  giftProductIds?: string[];
-  giftLabel?: string;
-  giftQuantity?: number;
-  giftCategoryKey?: string;
   showOnHome: boolean;
 };
 
@@ -233,6 +229,7 @@ export type Banner = {
   buyQty?: number;
   getQty?: number;
   dealLabel?: string;
+  giftRestaurantIds?: string[];
   maxCustomers?: number;
   remainingCustomers?: number | null;
   endsAt?: string | null;
@@ -341,7 +338,6 @@ export type DeliveryPartnerSummary = {
   vehicleType?: string | null;
   vehicleNumber?: string | null;
   partnerRating?: number | null;
-  partnerRatingCount?: number;
 };
 
 export type FoodOrder = {
@@ -352,7 +348,7 @@ export type FoodOrder = {
   restaurantId: string;
   restaurantName: string;
   restaurantArea: string;
-  items: CartLineItem[];
+  items: FoodOrderItem[];
   deliveryAddress: Address;
   instructions: DeliveryInstruction[];
   couponCode?: string;
@@ -410,12 +406,6 @@ export type OrderRating = {
   deliveryPartnerStars: number;
   comment?: string;
   createdAt: string;
-  restaurantAverage?: number;
-  restaurantRatingCount?: number;
-  foodAverage?: number;
-  foodRatingCount?: number;
-  partnerAverage?: number | null;
-  partnerRatingCount?: number;
 };
 
 // --- Recommendations --------------------------------------------------------
@@ -438,6 +428,7 @@ export type RecommendationItem = {
   restaurantId?: string;
   restaurantName?: string;
   service?: string;
+  vendorId?: string;
   vendorName?: string;
   eta?: string;
   reason: string;

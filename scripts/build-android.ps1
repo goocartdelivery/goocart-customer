@@ -9,6 +9,8 @@ param(
   [switch]$Prebuild,
   [switch]$VerifyOnly,
   [switch]$AllowDebugSigning,
+  [switch]$SkipFirebaseForTesting,
+  [switch]$SkipMetroBundleForTesting,
 
   [string]$ApiUrl = "https://api.goocartindia.com"
 )
@@ -24,6 +26,7 @@ $projectGradleHome = if ([string]::IsNullOrWhiteSpace($env:GOOCART_GRADLE_USER_H
   $env:GOOCART_GRADLE_USER_HOME
 }
 $projectAndroidHome = Join-Path $repoRoot ".android-home"
+Write-Host "Gradle cache: $projectGradleHome"
 
 # Android Studio bundles a JDK, but it does not always expose JAVA_HOME to
 # external PowerShell sessions. Prefer an already-installed Gradle JDK 17 and
@@ -80,6 +83,11 @@ function Set-AndroidLocalProperty {
   }
   $escapedValue = $Value.Replace('\', '\\')
   $propertyLine = "$Name=$escapedValue"
+  # Avoid rewriting a correct local value: restricted Windows workspaces may
+  # allow reading local.properties but deny an unnecessary Set-Content pass.
+  if ($lines -contains $propertyLine) {
+    return
+  }
   $updated = $false
   $nextLines = foreach ($line in $lines) {
     if ($line -match "^\s*$([regex]::Escape($Name))=") {
@@ -104,9 +112,9 @@ $apps = @(
   [pscustomobject]@{
     Key = "customer"
     Folder = "."
-    DisplayName = "Goocart Customer"
-    Package = "com.goocart.customer"
-    ArtifactName = "Goocart-Customer"
+    DisplayName = "Goocart"
+    Package = "com.goocart.customers"
+    ArtifactName = "Goocart"
     SigningPrefix = "GOOCART_"
   }
 )
@@ -246,6 +254,13 @@ foreach ($appConfig in $apps) {
   $gradleText = Get-Content $appGradle -Raw
   $manifestText = Get-Content $manifest -Raw
   $stringsText = Get-Content $strings -Raw
+  if ($SkipFirebaseForTesting) {
+    # android/app/build.gradle checks this flag so Firebase is disabled only
+    # for the test build, without mutating the linked native project files.
+    $env:GOOCART_SKIP_FIREBASE_FOR_TESTING = "1"
+  } else {
+    Remove-Item Env:\GOOCART_SKIP_FIREBASE_FOR_TESTING -ErrorAction SilentlyContinue
+  }
   if ($gradleText -notmatch "applicationId '$([regex]::Escape($appConfig.Package))'") {
     throw "$($appConfig.Key): generated applicationId is stale. Re-run with -Prebuild."
   }
@@ -276,8 +291,42 @@ foreach ($appConfig in $apps) {
     "--stacktrace",
     "-Duser.home=$projectAndroidHome",
     "-Dandroid.user.home=$projectAndroidHome",
-    "-Dkotlin.compiler.execution.strategy=in-process"
+    "-Pkotlin.compiler.execution.strategy=in-process"
   ) + $tasks
+  if (-not [string]::IsNullOrWhiteSpace($env:GOOCART_GRADLE_JVMARGS)) {
+    $gradleArgs += "-Dorg.gradle.jvmargs=$($env:GOOCART_GRADLE_JVMARGS.Trim())"
+  }
+  if ($env:GOOCART_GRADLE_MAX_WORKERS -match '^[1-4]$') {
+    $gradleArgs += "--max-workers=$env:GOOCART_GRADLE_MAX_WORKERS"
+  }
+  if ($SkipFirebaseForTesting) {
+    $env:GOOCART_CMAKE_OBJECT_PATH_MAX = "240"
+    $env:GOOCART_SKIP_METRO_BUNDLE = if ($SkipMetroBundleForTesting) { "1" } else { "0" }
+    $shortPathInit = Join-Path $repoRoot "scripts\shorten-cmake-paths.init.gradle"
+    if (-not (Test-Path -LiteralPath $shortPathInit)) {
+      throw "CMake path-length init script is missing: $shortPathInit"
+    }
+    $gradleArgs += @("-I", $shortPathInit)
+  }
+  if ($SkipMetroBundleForTesting) {
+    $bundleAsset = Join-Path $androidRoot "app\build\generated\assets\createBundleReleaseJsAndAssets\index.android.bundle"
+    if (-not (Test-Path -LiteralPath $bundleAsset)) {
+      throw "$($appConfig.Key): generate the production JavaScript bundle from the normal project path before skipping Metro."
+    }
+  }
+  $autolinkingConfig = Join-Path $androidRoot "build\generated\autolinking\autolinking.json"
+  if (Test-Path -LiteralPath $autolinkingConfig) {
+    try {
+      $cachedPackage = (Get-Content -LiteralPath $autolinkingConfig -Raw | ConvertFrom-Json).project.android.packageName
+      if ($cachedPackage -ne $appConfig.Package) {
+        Remove-Item -LiteralPath $autolinkingConfig -Force
+        Write-Host "Cleared stale React Native package metadata ($cachedPackage); expected $($appConfig.Package)."
+      }
+    } catch {
+      Remove-Item -LiteralPath $autolinkingConfig -Force
+      Write-Host "Cleared invalid React Native package metadata before building."
+    }
+  }
   if (-not $signingState.Ready) {
     $gradleArgs += "-Pgoocart.allowDebugSigning=true"
   }
@@ -294,7 +343,13 @@ foreach ($appConfig in $apps) {
 
   New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
   $version = $expo.version
-  $suffix = if ($signingState.Ready) { "release" } else { "verification-debug-signed" }
+  $suffix = if ($SkipFirebaseForTesting) {
+    "testing-no-firebase"
+  } elseif ($signingState.Ready) {
+    "release"
+  } else {
+    "verification-debug-signed"
+  }
 
   if ($Artifact -in @("apk", "both")) {
     $apkSource = Join-Path $androidRoot "app\build\outputs\apk\release\app-release.apk"

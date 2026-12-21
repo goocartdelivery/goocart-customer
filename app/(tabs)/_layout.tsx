@@ -66,12 +66,13 @@ export default function TabsLayout() {
         }}
       >
         {tab("home", "Home", "home", "homeActive")}
-        {tab("categories", "Categories", "grid", "gridActive")}
+        {tab("search", "Search", "search", "search")}
+        {tab("offers", "Offers", "offer", "offer")}
         {tab("activity", "Orders", "activity", "activityActive")}
-        {tab("cart", "Cart", "cart", "cartActive")}
-        {tab("account", "Account", "account", "accountActive")}
-        {/* Search stays routable from the home search bar, but is not a tab. */}
-        <Tabs.Screen name="search" options={{ href: null }} />
+        {tab("account", "Profile", "account", "accountActive")}
+        {/* Cart remains reachable from the persistent cart strip and checkout links. */}
+        <Tabs.Screen name="cart" options={{ href: null }} />
+        <Tabs.Screen name="categories" options={{ href: null }} />
       </Tabs>
       {/* Live order bar stacks above the sticky cart strip(s) when both show. */}
       {!onAccount ? (

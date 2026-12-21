@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/services/apiClient";
 import { Address } from "@/types";
+import { reverseGeocodeDetailed } from "@/services/PlacesService";
+import { formatReadableAddress, isCoordinatePair } from "@/utils/locationAddress";
 
 // Signed-out / offline cache. When authenticated, the server
 // (server/src/routes/customer.ts) is the source of truth.
@@ -61,6 +63,54 @@ function toServerPayload(a: Omit<Address, "id"> & { isDefault?: boolean }) {
   };
 }
 
+/** Repair older saved addresses where a previous app build stored GPS text in the house field. */
+async function resolveCoordinateOnlyAddress(address: Address): Promise<Address> {
+  if (!isCoordinatePair(address.line1)) return address;
+  const place = await reverseGeocodeDetailed(address.latitude, address.longitude);
+  if (!place) return address;
+
+  const line1 = [place.street, place.name, place.village, place.town, place.suburb, place.city, place.district, place.county]
+    .map((part) => part?.trim())
+    .find((part) => Boolean(part) && !isCoordinatePair(part)) || "";
+  if (!line1) return address;
+
+  const street = isCoordinatePair(address.street) ? place.street || "" : address.street || place.street || "";
+  const landmark = formatReadableAddress(
+    [
+      isCoordinatePair(address.landmark) ? "" : address.landmark,
+      place.village,
+      place.town,
+      place.suburb,
+      place.district,
+      place.county,
+    ],
+  );
+  const updated: Address = {
+    ...address,
+    line1,
+    street: street || undefined,
+    landmark: landmark || undefined,
+    city: address.city || place.city || place.town || place.village || place.suburb || "",
+    state: address.state || place.state || "",
+    pincode: address.pincode || place.pincode || "",
+  };
+
+  // Keep the corrected address for future sessions when the backend is reachable.
+  try {
+    const data = await apiPatch<{ address: ServerAddress }>(`/api/v1/customer/addresses/${address.id}`, {
+      house: updated.line1,
+      street: updated.street || "",
+      landmark: updated.landmark || "",
+      city: updated.city,
+      area: updated.state,
+      pincode: updated.pincode,
+    });
+    return fromServer(data.address);
+  } catch {
+    return updated;
+  }
+}
+
 type AddressState = {
   addresses: Address[];
   selectedId: string | null;
@@ -111,7 +161,7 @@ export const useAddressStore = create<AddressState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const data = await apiGet<{ addresses: ServerAddress[] }>("/api/v1/customer/addresses");
-      const addresses = data.addresses.map(fromServer);
+      const addresses = await Promise.all(data.addresses.map((item) => resolveCoordinateOnlyAddress(fromServer(item))));
       const defaultServerAddress = data.addresses.find((s) => s.isDefault);
       const selectedId = defaultServerAddress?.id ?? addresses[0]?.id ?? null;
       set({ addresses, selectedId, loading: false });

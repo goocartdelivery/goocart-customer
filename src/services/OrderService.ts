@@ -23,6 +23,9 @@ export async function checkReorderAvailability(order: FoodOrder): Promise<Reorde
   let priceChanged = false;
 
   for (const line of order.items) {
+    // A server-created gift belongs to the historical order; don't add it
+    // again as a paid product when the customer reorders.
+    if (line.isFreeGift || !line.foodItemId) continue;
     const current = data.items.find((i) => i.id === line.foodItemId);
     if (!current || !current.available) {
       unavailable.push(line.name);
@@ -38,6 +41,8 @@ export async function checkReorderAvailability(order: FoodOrder): Promise<Reorde
 
     items.push({
       ...line,
+      foodItemId: line.foodItemId,
+      selectedVariant: line.selectedVariant ?? undefined,
       lineId: cartLineId(line.foodItemId, line.selectedVariant?.id, line.selectedAddons.map((a) => a.id)),
       imageUrl: current.imageUrl,
       unitPrice,

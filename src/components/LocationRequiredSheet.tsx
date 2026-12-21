@@ -106,12 +106,20 @@ export function LocationRequiredSheet() {
       }
 
       const result = await chooseLocation({
-        label: "Other",
+        label: resolution.location.label || "Other",
         address: resolution.location.address,
         city: resolution.location.city,
         region: resolution.location.region,
         latitude: resolution.location.latitude,
         longitude: resolution.location.longitude,
+        street: resolution.location.street,
+        pincode: resolution.location.pincode,
+        suburb: resolution.location.suburb,
+        village: resolution.location.village,
+        town: resolution.location.town,
+        district: resolution.location.district,
+        county: resolution.location.county,
+        country: resolution.location.country,
       });
 
       if (!result.ok) {

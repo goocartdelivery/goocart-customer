@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/EmptyState";
@@ -9,7 +9,9 @@ import { matchesCategory, useServiceFavorites, useServiceHomeStore, useServicePr
 import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { ServiceProduct } from "@/services/ServiceOrderService";
+import { productFallbackEmoji } from "@/utils/productVisuals";
 import { colors, radius, spacing, typography } from "@/theme";
+import { SectionHeader } from "@/components/SectionHeader";
 
 function useColumns(): { columns: number; cardWidth: number } {
   const { width } = useWindowDimensions();
@@ -19,7 +21,7 @@ function useColumns(): { columns: number; cardWidth: number } {
   return { columns, cardWidth };
 }
 
-export function ProductSection({ config, category }: { config: ServiceConfig; category: HomeCategory | null }) {
+export function ProductSection({ config, category, productIds, sectionTitle, layout = "grid" }: { config: ServiceConfig; category: HomeCategory | null; productIds?: string[]; sectionTitle?: string; layout?: "grid" | "horizontal" }) {
   const service = config.type;
   const products = useServiceProducts(service);
   const state = useServiceHomeStore((s) => s.productsState[service] ?? "idle");
@@ -41,14 +43,15 @@ export function ProductSection({ config, category }: { config: ServiceConfig; ca
   }, [service, loadProducts]);
 
   const filtered = useMemo(
-    () => products.filter((p) => matchesCategory(p, category?.keywords ?? [])),
-    [products, category],
+    () => products.filter((p) => (!productIds || productIds.includes(p.id)) && matchesCategory(p, category?.keywords ?? [])),
+    [products, category, productIds],
   );
 
   const qtyFor = (productId: string) => storeItems.filter((i) => i.productId === productId && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
 
   return (
     <View style={styles.section}>
+      {sectionTitle ? <SectionHeader title={sectionTitle} /> : null}
       {state === "idle" || state === "loading" ? (
         <GridSkeleton columns={cardWidth ? 4 : 2} cardWidth={cardWidth} />
       ) : state === "error" ? (
@@ -61,8 +64,28 @@ export function ProductSection({ config, category }: { config: ServiceConfig; ca
       ) : filtered.length === 0 ? (
         <EmptyState icon={service === "MEDICINE" ? "medical" : "grocery"} title={`No ${config.tabLabel.toLowerCase()} items yet`} copy={category ? `Nothing matches "${category.label}" right now.` : "Admin adds live products and stock from the Catalog page."} />
       ) : (
-        <View style={styles.grid}>
-          {filtered.map((p) => (
+        <View style={layout === "horizontal" ? styles.horizontalContent : styles.grid}>
+          {layout === "horizontal" ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalContent}>
+              {filtered.map((p) => (
+                <ProductCard
+                  key={p.id}
+                  product={p}
+                  cardWidth={Math.min(cardWidth, 218)}
+                  qty={qtyFor(p.id)}
+                  onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
+                  onDec={() => {
+                    const line = storeItems.find((i) => i.productId === p.id);
+                    if (line) updateQty(line.lineId, -1);
+                  }}
+                  favorite={Boolean(favorites[p.id])}
+                  onToggleFav={() => toggleFavorite(service, p.id)}
+                  onOpen={() => openProduct(p)}
+                  accent={config.theme.primary}
+                />
+              ))}
+            </ScrollView>
+          ) : filtered.map((p) => (
             <ProductCard
               key={p.id}
               product={p}
@@ -111,7 +134,7 @@ function ProductCard({
   return (
     <View style={[styles.card, { width: cardWidth }, !inStock && styles.cardUnavailable]}>
       <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`View ${product.name}`}>
-        <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.cardImage} contentFit="cover" />
+        <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} fallbackEmoji={productFallbackEmoji(product.name, product.category)} style={styles.cardImage} contentFit="cover" />
         <Pressable style={styles.favBtn} onPress={onToggleFav} hitSlop={8} accessibilityLabel={favorite ? "Remove from favorites" : "Add to favorites"}>
           <Icon name={favorite ? "heartFilled" : "heart"} size={16} color={favorite ? colors.error : colors.white} />
         </Pressable>
@@ -175,6 +198,7 @@ function GridSkeleton({ columns, cardWidth }: { columns: number; cardWidth: numb
 const styles = StyleSheet.create({
   section: { gap: spacing.md, paddingHorizontal: spacing.lg },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+  horizontalContent: { flexDirection: "row", gap: spacing.md, paddingRight: spacing.lg },
   card: {
     flexGrow: 1,
     backgroundColor: colors.surface,

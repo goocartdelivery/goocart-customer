@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import { apiGet, apiPost } from "@/services/apiClient";
+import { apiGet, apiPost, apiPostWithHeaders } from "@/services/apiClient";
+import { serviceBranchHeaders } from "@/services/ServiceabilityService";
+import { clearSavedRazorpayProof, getSavedRazorpayProof, openRazorpayCheckout, saveRazorpayProof, type RazorpayPaymentStart } from "@/services/RazorpayPaymentService";
 import { CartLineItem, DeliveryInstruction, FoodOrder, FoodOrderStatus, PaymentMethod } from "@/types";
 
 export type CreateOrderInput = {
@@ -12,6 +14,7 @@ export type CreateOrderInput = {
   paymentMethod: PaymentMethod;
   idempotencyKey?: string;
   bannerId?: string | null;
+  paymentPrefill?: { name?: string; email?: string; contact?: string };
 };
 
 type OrderState = {
@@ -46,7 +49,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   },
 
   createOrder: async (input) => {
-    const data = await apiPost<{ order: FoodOrder }>("/api/v1/orders", {
+    const requestBody = {
       restaurantId: input.restaurantId,
       paymentMethod: input.paymentMethod,
       couponCode: input.couponCode,
@@ -62,7 +65,39 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         variantId: i.selectedVariant?.id ?? null,
         addonIds: (i.selectedAddons ?? []).map((a) => a.id),
       })),
-    });
+    };
+    const proofKey = input.idempotencyKey ?? JSON.stringify(requestBody);
+    const savedProof = getSavedRazorpayProof(proofKey);
+    const headers = await serviceBranchHeaders("FOOD", input.deliveryAddress);
+    let data = await apiPostWithHeaders<{ order?: FoodOrder; paymentRequired?: boolean; payment?: RazorpayPaymentStart }>("/api/v1/orders", savedProof ? { ...requestBody, ...savedProof } : requestBody, headers);
+
+    // An online checkout must get a server-created Razorpay intent first.
+    // Never trust a bare order response here: older/misconfigured backends
+    // could return an order marked paid without launching Checkout.
+    if (input.paymentMethod !== "COD" && !savedProof && !data.paymentRequired) {
+      throw new Error(data.order
+        ? "The server returned an order without starting secure payment. No online order was confirmed. Please try again or contact support."
+        : "The server didn't start a Razorpay payment session. Please try again or contact support.");
+    }
+    if (data.paymentRequired) {
+      if (input.paymentMethod === "COD") throw new Error("The server requested online payment for a cash-on-delivery order. Please try again.");
+      if (!data.payment) throw new Error("Secure payment could not start. Please try again or contact support.");
+      const proof = await openRazorpayCheckout(data.payment, input.paymentMethod, `Food order from Goocart`, input.paymentPrefill);
+      saveRazorpayProof(proofKey, proof);
+      data = await apiPostWithHeaders<{ order?: FoodOrder; paymentRequired?: boolean; payment?: RazorpayPaymentStart }>("/api/v1/orders", {
+        ...requestBody,
+        ...proof,
+      }, headers);
+      if (data.paymentRequired) throw new Error("Razorpay returned you to payment instead of confirming the order. Please retry payment from checkout.");
+    }
+    if (!data.order) throw new Error("The server did not confirm your order after payment.");
+    if (input.paymentMethod !== "COD" && data.order.paymentStatus !== "PAID") {
+      throw new Error("Your order wasn't marked paid by the server. Please contact support before paying again.");
+    }
+    if (data.order.paymentMethod !== input.paymentMethod) {
+      throw new Error("The confirmed order's payment method doesn't match your selection. Please contact support.");
+    }
+    clearSavedRazorpayProof(proofKey);
     set({ orders: [data.order, ...get().orders] });
     return data.order;
   },

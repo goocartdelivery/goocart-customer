@@ -54,12 +54,8 @@ const RESOLVE_SETTLE_MS = 400;
 const GEOCODE_FAILED_MESSAGE = "We couldn't determine the address. You can still confirm this location and edit the details.";
 const OUTSIDE_AREA_MESSAGE = `Goocart only serves within ${SERVICE_AREA_RADIUS_KM} km of Jangareddygudem Bus Stand. Move the pin inside the orange circle.`;
 
-function coordsAddress(latitude: number, longitude: number): string {
-  return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-}
-
 function formatAddress(geo: OsmReverseResult): string {
-  const parts = [geo.street, geo.village, geo.town, geo.suburb, geo.city, geo.district, geo.county, geo.state, geo.pincode, geo.country]
+  const parts = [geo.label, geo.street, geo.village, geo.town, geo.suburb, geo.city, geo.district, geo.county, geo.state, geo.pincode, geo.country]
     .map((p) => p?.trim()).filter(Boolean);
   const seen = new Set<string>();
   const unique = parts.filter((part) => {
@@ -133,7 +129,7 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
     // geocoder, or genuinely unmapped coords). Coordinates are preserved and
     // the user is told the address could not be filled — nothing is
     // fabricated, and confirming still carries the exact lat/lng to edit.
-    setResolved({ latitude: lat, longitude: lng, street: "", city: "", state: "", pincode: "", address: coordsAddress(lat, lng) });
+    setResolved({ latitude: lat, longitude: lng, street: "", city: "", state: "", pincode: "", address: "Address details unavailable — search for a nearby street or landmark." });
     setError(GEOCODE_FAILED_MESSAGE);
   };
 

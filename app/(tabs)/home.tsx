@@ -6,9 +6,12 @@ import { HomeBannerCarousel } from "@/components/home/HomeBannerCarousel";
 import { ServiceSearch } from "@/components/home/ServiceSearch";
 import { ServiceTabs } from "@/components/home/ServiceTabs";
 import { ServiceSubcategoryStrip } from "@/components/home/ServiceSubcategoryStrip";
+import { ServiceBenefits } from "@/components/home/ServiceBenefits";
+import { VegetableComboEntry } from "@/components/home/VegetableComboEntry";
+import { PublishedHomepageSections } from "@/components/home/PublishedHomepageSections";
+import { fetchPublishedHomepage, PublishedHomepage } from "@/services/HomepageService";
 import { BrandsSection } from "@/components/home/BrandsSection";
 import { OffersSection } from "@/components/home/OffersSection";
-import { ComboOfferSection } from "@/components/home/ComboOfferSection";
 import { StoresSection } from "@/components/home/StoresSection";
 import { ProductSection } from "@/components/home/ProductSection";
 import { JobBookingCard } from "@/components/home/JobBookingCard";
@@ -27,6 +30,7 @@ import { restaurantService } from "@/services/RestaurantService";
 import { serviceToRecCategory } from "@/services/RecommendationService";
 import { HomeCategory, serviceConfig } from "@/constants/serviceHome";
 import { isOutsideServiceArea } from "@/constants/serviceArea";
+import { formatReadableAddress, getReadableLocationName } from "@/utils/locationAddress";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -93,10 +97,11 @@ function locationDisplay(location: { label: string; city: string; address: strin
     return { title: "Set location", subtitle: "Tap to choose a delivery place" };
   }
 
-  const title = label || city || "Selected place";
+  const title = getReadableLocationName(label, address, city);
+  const readableAddress = formatReadableAddress([address], city || location.region?.trim() || "Address details unavailable");
   const subtitle =
-    address && address.toLowerCase() !== title.toLowerCase()
-      ? address
+    readableAddress && readableAddress.toLowerCase() !== title.toLowerCase()
+      ? readableAddress
       : city && city.toLowerCase() !== title.toLowerCase()
         ? city
         : location.region?.trim() || "";
@@ -123,6 +128,20 @@ export default function HomeScreen() {
   const [refreshTick, setRefreshTick] = useState(0);
   // Food feed skeleton until the first restaurant list resolves.
   const [foodFeedLoading, setFoodFeedLoading] = useState(true);
+  const [publishedHomepage, setPublishedHomepage] = useState<PublishedHomepage | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPublishedHomepage(null);
+    fetchPublishedHomepage(active).then((page) => {
+      if (!cancelled) setPublishedHomepage(page.components.length > 0 ? page : null);
+    }).catch(() => {
+      // The existing service feed remains the safe fallback if publishing is
+      // unavailable or no branch configuration has been published.
+      if (!cancelled) setPublishedHomepage(null);
+    });
+    return () => { cancelled = true; };
+  }, [active, location?.latitude, location?.longitude, location?.pincode, refreshTick]);
 
   useEffect(() => {
     if (active === "FOOD") setFoodFeedLoading(true);
@@ -257,33 +276,49 @@ export default function HomeScreen() {
           <OutOfServiceAreaState />
         ) : (
           <>
+            {config.type !== "MART" ? (
+              <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} refreshTick={refreshTick} />
+            ) : null}
             {(config.kind === "food" || config.kind === "products") && !selectedCategory ? (
               <View style={styles.searchWrap}>
                 <ServiceSearch />
               </View>
             ) : null}
-            <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} refreshTick={refreshTick} />
 
             {/* FadeSlide wraps banner + feed so it transitions on tab switch */}
             <FadeSlide trigger={active}>
-              {!selectedCategory ? <HomeBannerCarousel /> : null}
-              {config.kind === "food" ? (
+              {publishedHomepage && !selectedCategory ? (
                 <>
-                  {showFoodSkeleton ? <HomeFeedSkeleton /> : null}
-                  <FoodContent
-                    key={active}
-                    refreshTick={refreshTick}
-                    isFavorite={isFavorite}
-                    toggleFav={toggleFav}
-                    selectedCategory={selectedCategory}
-                    suppressBody={showFoodSkeleton}
-                    onLoadingChange={setFoodFeedLoading}
-                  />
+                  <PublishedHomepageSections service={active} components={publishedHomepage.components} />
+                  {config.kind === "job" ? <JobContent service={active} /> : null}
                 </>
-              ) : config.kind === "products" ? (
-                <ProductContent key={active} config={config} refreshTick={refreshTick} selectedCategory={selectedCategory} />
               ) : (
-                <JobContent key={active} service={active} />
+                <>
+                  {!selectedCategory ? <HomeBannerCarousel /> : null}
+                  {!selectedCategory && active === "VEGETABLES" ? <VegetableComboEntry /> : null}
+                  {!selectedCategory && config.kind !== "job" ? <ServiceBenefits service={active} /> : null}
+                  {config.type === "MART" ? (
+                    <ServiceSubcategoryStrip layout="grid" selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} refreshTick={refreshTick} />
+                  ) : null}
+                  {config.kind === "food" ? (
+                    <>
+                      {showFoodSkeleton ? <HomeFeedSkeleton /> : null}
+                      <FoodContent
+                        key={active}
+                        refreshTick={refreshTick}
+                        isFavorite={isFavorite}
+                        toggleFav={toggleFav}
+                        selectedCategory={selectedCategory}
+                        suppressBody={showFoodSkeleton}
+                        onLoadingChange={setFoodFeedLoading}
+                      />
+                    </>
+                  ) : config.kind === "products" ? (
+                    <ProductContent key={active} config={config} refreshTick={refreshTick} selectedCategory={selectedCategory} />
+                  ) : (
+                    <JobContent key={active} service={active} />
+                  )}
+                </>
               )}
             </FadeSlide>
           </>
@@ -490,9 +525,7 @@ function ProductContent({
         <RecommendedSection category={serviceToRecCategory(config.type)} />
       </View>
 
-      {config.type === "VEGETABLES" ? <ComboOfferSection /> : null}
-
-      {products.length > 0 ? (
+      {config.type !== "VEGETABLES" && products.length > 0 ? (
         <View style={styles.section}>
           <SectionHeader title={`Popular ${config.tabLabel} stores`} subtitle="Live stock from vendors near you" />
           <StoresSection products={products} service={config.type} />

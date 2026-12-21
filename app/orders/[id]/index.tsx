@@ -202,6 +202,7 @@ export default function OrderDetailsScreen() {
                       {item.selectedAddons.map((a) => `+ ${a.name}`).join(" · ")}
                     </Text>
                   ) : null}
+                  {item.isFreeGift ? <Text style={styles.freeGift}>FREE GIFT</Text> : null}
                 </View>
                 <Text style={typography.bodyStrong}>₹{item.lineTotal}</Text>
               </View>
@@ -212,7 +213,7 @@ export default function OrderDetailsScreen() {
         {/* Bill */}
         <Block>
           <BlockTitle>BILL DETAILS</BlockTitle>
-          <BillDetails bill={order.bill} />
+          <BillDetails bill={order.bill} giftLabel={order.items.find((item) => item.isFreeGift)?.name ?? null} />
         </Block>
 
         {/* Delivery address */}
@@ -346,6 +347,7 @@ const styles = StyleSheet.create({
   blockTitleWrap: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   muted: { ...typography.caption, color: colors.muted },
   addon: { ...typography.caption, color: colors.success },
+  freeGift: { ...typography.captionStrong, color: colors.success, fontSize: 11 },
   refundNote: { ...typography.caption, color: colors.primary, marginTop: 2 },
   partnerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   partnerAvatar: { width: 46, height: 46, borderRadius: 12 },

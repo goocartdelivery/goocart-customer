@@ -6,6 +6,7 @@ import { Stack } from "expo-router";
 import { colors } from "@/theme";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useLocationStore } from "@/store/useLocationStore";
+import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useFavoritesStore } from "@/store/useFavoritesStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useRatingStore } from "@/store/useRatingStore";
@@ -19,6 +20,8 @@ import { LocationRequiredSheet } from "@/components/LocationRequiredSheet";
 import { AppStickyCartBar } from "@/components/AppStickyCartBar";
 
 export default function RootLayout() {
+  const activeService = useActiveServiceStore((state) => state.active);
+  const selectedLocation = useLocationStore((state) => state.selected);
   // Hydrated once at the root so persisted state survives a cold start on any
   // route — not just the splash screen — including web deep links and
   // Android back-stack restoration that can mount a nested route directly.
@@ -28,7 +31,6 @@ export default function RootLayout() {
     void useFavoritesStore.getState().hydrate();
     void useAddressStore.getState().hydrate();
     void useRatingStore.getState().hydrate();
-    void useCatalogStore.getState().load();
     void usePricingStore.getState().load();
     void useCartStore.getState().hydrate();
     void useStoreCartStore.getState().hydrate();
@@ -38,6 +40,10 @@ export default function RootLayout() {
     void useLocationStore.getState().refreshCurrentLocation();
     return initNotificationDeepLinking();
   }, []);
+
+  useEffect(() => {
+    void useCatalogStore.getState().load(activeService);
+  }, [activeService, selectedLocation?.latitude, selectedLocation?.longitude, selectedLocation?.pincode]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

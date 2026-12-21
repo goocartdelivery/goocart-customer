@@ -194,13 +194,10 @@ export async function clearPendingOtp(): Promise<void> {
  * Signs out the current Firebase user and resets any pending verification state.
  */
 export async function firebaseSignOut(): Promise<void> {
-  if (Platform.OS === "web") {
-    await clearPendingOtp();
-    return;
-  }
-  const authInstance = getAuth();
   try {
-    await signOut(authInstance);
+    if (Platform.OS !== "web") {
+      await signOut(getAuth());
+    }
   } catch (e) {
     if (__DEV__) console.warn("[firebaseAuth] signOut warning:", e);
   }

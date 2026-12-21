@@ -150,7 +150,6 @@ export function matchesCategory(product: ServiceProduct, keywords: string[]): bo
 // loops or dependency churn.
 const EMPTY_PRODUCTS: ServiceProduct[] = [];
 const EMPTY_PRODUCT_CATEGORIES: ServiceProductCategory[] = [];
-const EMPTY_CATEGORY_PRODUCTS: Record<string, ServiceProduct[]> = {};
 const EMPTY_QUANTITY: Record<string, number> = {};
 const EMPTY_FAVORITES: Record<string, boolean> = {};
 const EMPTY_TRIPS: ServiceOrder[] = [];

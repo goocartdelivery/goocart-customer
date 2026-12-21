@@ -18,6 +18,7 @@ import {
   isInsideServiceArea,
 } from "@/constants/serviceArea";
 import { colors, radius, spacing, typography } from "@/theme";
+import { formatReadableAddress } from "@/utils/locationAddress";
 
 export type LeafletPickedLocation = {
   latitude: number;
@@ -52,10 +53,10 @@ type NamePreset = "Home" | "Work" | "Other";
 const FALLBACK = SERVICE_AREA_CENTER;
 const SETTLE_MS = 700;
 const SEARCH_DEBOUNCE_MS = 500;
-/** ~25m — ignore tiny map jitter / WebView resize noise. */
-const COORD_EPS = 0.00025;
-/** Keep showing the previous address while coords stay within ~80m. */
-const KEEP_ADDRESS_EPS = 0.0007;
+/** ~5m — only ignore tiny map jitter; closer pin changes still need a fresh address lookup. */
+const COORD_EPS = 0.00005;
+/** Keep the previous address visible while coords stay within ~20m during lookup. */
+const KEEP_ADDRESS_EPS = 0.0002;
 const NAME_PRESETS: NamePreset[] = ["Home", "Work", "Other"];
 const OUTSIDE_AREA_MESSAGE = `Outside Goocart's ${SERVICE_AREA_RADIUS_KM} km service area around Jangareddygudem. Save this pin to see service availability.`;
 
@@ -183,7 +184,7 @@ export function LeafletMapPicker({
         };
 
     if (!geo && insideServiceArea) {
-      setError("Couldn't resolve a street address. You can still save these coordinates.");
+      setError("Couldn't resolve a street address. Search for a nearby landmark or try moving the pin, then save the location.");
     }
     pickedRef.current = nextPicked;
     setPicked(nextPicked);
@@ -313,7 +314,7 @@ export function LeafletMapPicker({
         // Ignore malformed bridge messages.
       }
     },
-    [scheduleResolve, sendSetView],
+    [scheduleResolve],
   );
 
   /** One-shot GPS fix — only when the user taps the live-location control. */
@@ -486,7 +487,10 @@ export function LeafletMapPicker({
                 : resolving
                   ? "Updating address…"
                   : picked
-                    ? `${picked.latitude.toFixed(5)}, ${picked.longitude.toFixed(5)}${picked.pincode ? ` · PIN ${picked.pincode}` : ""}`
+                    ? formatReadableAddress(
+                        [picked.city, picked.state, picked.pincode ? `PIN ${picked.pincode}` : ""],
+                        "Location pin set",
+                      )
                     : " "}
             </Text>
           </View>

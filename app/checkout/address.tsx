@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { AddressCard } from "@/components/AddressCard";
+import { Icon } from "@/components/Icon";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useMapPickStore } from "@/store/useMapPickStore";
@@ -75,21 +76,18 @@ export default function AddressScreen() {
       setCoords({ latitude: picked.latitude, longitude: picked.longitude });
       setForm((f) => ({
         ...f,
-        ...mergeDetectedFields(
-          { street: f.street, city: f.city, state: f.state, pincode: f.pincode, landmark: f.landmark },
-          {
+        ...mergeDetectedFields({
             street: picked.street,
             city: picked.city || picked.town || picked.village || picked.suburb || "",
             state: picked.state,
             pincode: picked.pincode,
             landmark: [picked.village, picked.town, picked.suburb, picked.district, picked.county].filter(Boolean).join(", "),
-          },
-        ),
+          }),
       }));
     }, []),
   );
 
-  const useCurrentLocation = async () => {
+  const detectCurrentLocation = async () => {
     setLocating(true);
     setError("");
     try {
@@ -100,21 +98,17 @@ export default function AddressScreen() {
       }
       const { location } = outcome;
       setCoords({ latitude: location.latitude, longitude: location.longitude });
-      // Fill-only merge: street/city/state/pincode are completed only when
-      // the user hasn't already typed them, so a re-detection never wipes a
-      // manual edit.
+      // A changed pin refreshes all derived fields; unresolved details stay
+      // blank for customer entry rather than inheriting the previous address.
       setForm((f) => ({
         ...f,
-        ...mergeDetectedFields(
-          { street: f.street, city: f.city, state: f.state, pincode: f.pincode, landmark: f.landmark },
-          {
+        ...mergeDetectedFields({
             street: location.street,
             city: location.city,
             state: location.state,
             pincode: location.pincode,
             landmark: [location.village, location.town, location.suburb, location.district, location.county].filter(Boolean).join(", "),
-          },
-        ),
+          }),
       }));
     } finally {
       setLocating(false);
@@ -170,11 +164,13 @@ export default function AddressScreen() {
     ]);
   };
 
+  const locationSummary = [form.street, form.city, form.pincode].filter(Boolean).join(", ");
+
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <ScreenHeader title="Delivery Address" />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}>
         {!showForm && (
           <>
             {loading && addresses.length === 0 ? <ActivityIndicator color={colors.primary} /> : null}
@@ -189,25 +185,54 @@ export default function AddressScreen() {
 
         {showForm && (
           <View style={{ gap: spacing.md }} onLayout={(e) => { formTopRef.current = e.nativeEvent.layout.y; }}>
-            <PrimaryButton
-              label={locating ? "Locating…" : coords ? "Location captured ✓" : "Use Current Location"}
-              variant={coords ? "outline" : undefined}
-              onPress={() => void useCurrentLocation()}
-              disabled={locating}
-            />
-            <PrimaryButton label="Choose on Map" variant="outline" onPress={openMapPicker} />
+            <View style={styles.locationPanel}>
+              <View style={styles.locationPanelHeading}>
+                <View style={styles.locationPanelIcon}><Icon name="location" size={18} color={colors.primary} /></View>
+                <View style={styles.locationPanelCopy}>
+                  <Text style={styles.locationPanelTitle}>Pin your delivery location</Text>
+                  <Text style={styles.locationPanelDescription}>
+                    {coords ? locationSummary || "Your map pin is saved" : "Choose a spot so your delivery partner can find you."}
+                  </Text>
+                </View>
+                {coords ? <Icon name="checkCircle" size={20} color={colors.success} /> : null}
+              </View>
+              <View style={styles.locationActions}>
+                <Pressable
+                  style={({ pressed }) => [styles.locationAction, styles.currentLocationAction, locating && styles.locationActionDisabled, pressed && !locating && styles.pressed]}
+                  onPress={() => void detectCurrentLocation()}
+                  disabled={locating}
+                  accessibilityRole="button"
+                  accessibilityLabel="Use current location"
+                >
+                  {locating ? <ActivityIndicator size="small" color={colors.white} /> : <Icon name="location" size={17} color={colors.white} />}
+                  <Text style={styles.currentLocationText}>{locating ? "Locating…" : coords ? "Update pin" : "Use current location"}</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.locationAction, styles.mapLocationAction, pressed && styles.pressed]}
+                  onPress={openMapPicker}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose location on map"
+                >
+                  <Icon name="map" size={17} color={colors.primary} />
+                  <Text style={styles.mapLocationText}>Choose on map</Text>
+                </Pressable>
+              </View>
+            </View>
             <LabelPicker value={form.label} onChange={(label) => setForm({ ...form, label })} />
-            <Field label="House / Flat" value={form.house} onChangeText={(v) => setForm({ ...form, house: v })} onMeasured={(y) => { fieldYRef.current.house = y; }} onFocusRequest={() => scrollToField("house")} />
-            <Field label="Building" value={form.building} onChangeText={(v) => setForm({ ...form, building: v })} onMeasured={(y) => { fieldYRef.current.building = y; }} onFocusRequest={() => scrollToField("building")} />
-            <Field label="Street" value={form.street} onChangeText={(v) => setForm({ ...form, street: v })} onMeasured={(y) => { fieldYRef.current.street = y; }} onFocusRequest={() => scrollToField("street")} />
-            <Field label="Landmark" value={form.landmark} onChangeText={(v) => setForm({ ...form, landmark: v })} onMeasured={(y) => { fieldYRef.current.landmark = y; }} onFocusRequest={() => scrollToField("landmark")} />
-            <Field label="City" value={form.city} onChangeText={(v) => setForm({ ...form, city: v })} onMeasured={(y) => { fieldYRef.current.city = y; }} onFocusRequest={() => scrollToField("city")} />
-            <Field label="Pincode" value={form.pincode} onChangeText={(v) => setForm({ ...form, pincode: v.replace(/[^0-9]/g, "").slice(0, 6) })} keyboardType="number-pad" onMeasured={(y) => { fieldYRef.current.pincode = y; }} onFocusRequest={() => scrollToField("pincode")} />
-            <Field label="Contact Name" value={form.contactName} onChangeText={(v) => setForm({ ...form, contactName: v })} onMeasured={(y) => { fieldYRef.current.contactName = y; }} onFocusRequest={() => scrollToField("contactName")} />
-            <Field label="Contact Number" value={form.contactPhone} onChangeText={(v) => setForm({ ...form, contactPhone: v.replace(/[^0-9]/g, "").slice(0, 10) })} keyboardType="number-pad" onMeasured={(y) => { fieldYRef.current.contactPhone = y; }} onFocusRequest={() => scrollToField("contactPhone")} />
+            <Field label="House / Flat" placeholder="Flat, house number" value={form.house} onChangeText={(v) => setForm({ ...form, house: v })} onMeasured={(y) => { fieldYRef.current.house = y; }} onFocusRequest={() => scrollToField("house")} />
+            <Field label="Building" placeholder="Apartment or building name" value={form.building} onChangeText={(v) => setForm({ ...form, building: v })} onMeasured={(y) => { fieldYRef.current.building = y; }} onFocusRequest={() => scrollToField("building")} />
+            <Field label="Street" placeholder="Street or road" value={form.street} onChangeText={(v) => setForm({ ...form, street: v })} onMeasured={(y) => { fieldYRef.current.street = y; }} onFocusRequest={() => scrollToField("street")} />
+            <Field label="Landmark" placeholder="Nearby landmark (optional)" value={form.landmark} onChangeText={(v) => setForm({ ...form, landmark: v })} onMeasured={(y) => { fieldYRef.current.landmark = y; }} onFocusRequest={() => scrollToField("landmark")} />
+            <Field label="City" placeholder="Town or city" value={form.city} onChangeText={(v) => setForm({ ...form, city: v })} onMeasured={(y) => { fieldYRef.current.city = y; }} onFocusRequest={() => scrollToField("city")} />
+            <Field label="Pincode" placeholder="6-digit postal code" value={form.pincode} onChangeText={(v) => setForm({ ...form, pincode: v.replace(/[^0-9]/g, "").slice(0, 6) })} keyboardType="number-pad" onMeasured={(y) => { fieldYRef.current.pincode = y; }} onFocusRequest={() => scrollToField("pincode")} />
+            <View style={styles.contactHeading}>
+              <Text style={styles.contactTitle}>Delivery contact</Text>
+              <Text style={styles.contactHint}>Used if the partner needs help finding you.</Text>
+            </View>
+            <Field label="Contact Name" placeholder="Name to receive the order" value={form.contactName} onChangeText={(v) => setForm({ ...form, contactName: v })} onMeasured={(y) => { fieldYRef.current.contactName = y; }} onFocusRequest={() => scrollToField("contactName")} />
+            <Field label="Contact Number" placeholder="10-digit mobile number" value={form.contactPhone} onChangeText={(v) => setForm({ ...form, contactPhone: v.replace(/[^0-9]/g, "").slice(0, 10) })} keyboardType="number-pad" onMeasured={(y) => { fieldYRef.current.contactPhone = y; }} onFocusRequest={() => scrollToField("contactPhone")} />
             {error ? <Text style={styles.error}>{error}</Text> : null}
-            <PrimaryButton label={saving ? "Saving…" : "Save Address"} onPress={() => void save()} disabled={saving} />
-            <View style={{ height: 220 }} />
+            <PrimaryButton label={saving ? "Saving…" : "Save Address"} onPress={() => void save()} disabled={saving} loading={saving} />
           </View>
         )}
       </ScrollView>
@@ -220,11 +245,20 @@ function LabelPicker({ value, onChange }: { value: Address["label"]; onChange: (
   const options: Address["label"][] = ["Home", "Work", "Other"];
   return (
     <View style={styles.labelRow}>
-      {options.map((opt) => (
-        <Text key={opt} style={[styles.labelChip, value === opt && styles.labelChipActive]} onPress={() => onChange(opt)}>
-          {opt}
-        </Text>
-      ))}
+      {options.map((opt) => {
+        const selected = value === opt;
+        return (
+          <Pressable
+            key={opt}
+            onPress={() => onChange(opt)}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            style={({ pressed }) => [styles.labelChip, selected && styles.labelChipActive, pressed && styles.pressed]}
+          >
+            <Text style={[styles.labelChipText, selected && styles.labelChipTextActive]}>{opt}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -232,6 +266,7 @@ function LabelPicker({ value, onChange }: { value: Address["label"]; onChange: (
 function Field({
   label,
   value,
+  placeholder,
   onChangeText,
   keyboardType,
   onMeasured,
@@ -239,6 +274,7 @@ function Field({
 }: {
   label: string;
   value: string;
+  placeholder: string;
   onChangeText: (t: string) => void;
   keyboardType?: "default" | "number-pad";
   onMeasured: (y: number) => void;
@@ -257,8 +293,10 @@ function Field({
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
+        placeholder={placeholder}
         style={styles.input}
         placeholderTextColor={colors.muted}
+        autoCapitalize={keyboardType === "number-pad" ? "none" : "words"}
         onFocus={onFocusRequest}
       />
     </View>
@@ -267,10 +305,29 @@ function Field({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: spacing.xl, gap: spacing.lg },
-  input: { height: 46, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.md, backgroundColor: colors.surface, ...typography.body },
-  error: { ...typography.caption, color: colors.error },
-  labelRow: { flexDirection: "row", gap: spacing.sm },
-  labelChip: { ...typography.captionStrong, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingVertical: spacing.xs, paddingHorizontal: spacing.md, color: colors.muted, overflow: "hidden" },
-  labelChipActive: { borderColor: colors.primary, color: colors.primary, backgroundColor: colors.primaryMuted },
+  scroll: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  locationPanel: { padding: spacing.md, gap: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  locationPanelHeading: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  locationPanelIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primaryMuted, alignItems: "center", justifyContent: "center" },
+  locationPanelCopy: { flex: 1, gap: 2 },
+  locationPanelTitle: { ...typography.bodyStrong, fontSize: 14 },
+  locationPanelDescription: { ...typography.caption, color: colors.muted },
+  locationActions: { flexDirection: "row", gap: spacing.sm },
+  locationAction: { flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: spacing.sm, borderRadius: radius.md },
+  currentLocationAction: { backgroundColor: colors.primary },
+  currentLocationText: { ...typography.captionStrong, color: colors.white, fontSize: 11, textAlign: "center" },
+  mapLocationAction: { backgroundColor: colors.surface, borderWidth: 1.25, borderColor: colors.primary },
+  mapLocationText: { ...typography.captionStrong, color: colors.primary, fontSize: 11, textAlign: "center" },
+  locationActionDisabled: { opacity: 0.7 },
+  pressed: { opacity: 0.82 },
+  input: { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, backgroundColor: colors.surface, ...typography.body },
+  error: { ...typography.caption, color: colors.error, paddingHorizontal: spacing.xs },
+  labelRow: { flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs },
+  labelChip: { minWidth: 72, alignItems: "center", borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, backgroundColor: colors.surface },
+  labelChipText: { ...typography.captionStrong, color: colors.muted },
+  labelChipActive: { borderColor: colors.primary, backgroundColor: colors.primaryMuted },
+  labelChipTextActive: { color: colors.primary },
+  contactHeading: { gap: 3, paddingTop: spacing.sm, paddingBottom: 2, borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.xs },
+  contactTitle: { ...typography.bodyStrong, color: colors.text },
+  contactHint: { ...typography.caption, color: colors.muted },
 });

@@ -169,7 +169,7 @@ export const SERVICE_CONFIGS: Record<ServiceType, ServiceConfig> = {
       accentSoft: "#DCFCE7",
     },
     hero: {
-      image: require("../../assets/images/banners/grocerybanner.webp"),
+      image: require("../../assets/images/vegatables.webp"),
       kicker: "FARM FRESH, EVERY DAY",
       title: "Fresh produce, picked for you.",
       subtitle: "Tomatoes, potatoes, leafy greens and seasonal fruits, at best prices.",

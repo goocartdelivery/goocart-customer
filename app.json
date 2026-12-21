@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Goocart Customer",
+    "name": "Goocart",
     "slug": "goocart-customer",
-    "version": "1.0.2",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "goocartcustomer",
@@ -15,9 +15,9 @@
       "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
-      "package": "com.goocart.customer",
+      "package": "com.goocart.customers",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 10,
+      "versionCode": 14,
       "adaptiveIcon": {
         "backgroundColor": "#FF6B35",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -67,6 +67,7 @@
         }
       ],
       "./plugins/withReleaseSigning",
+      "./plugins/withGoogleMapsValidation",
       "expo-secure-store",
       "@react-native-firebase/app",
       "@react-native-firebase/auth"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -11,12 +11,10 @@ import { Icon } from "@/components/Icon";
 import { useOrderStore } from "@/store/useOrderStore";
 import { useRatingStore } from "@/store/useRatingStore";
 import { ratingService } from "@/services/RatingService";
-import type { OrderRating } from "@/types";
 
 export default function RatingScreen() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const order = useOrderStore((s) => (orderId ? s.getOrder(orderId) : undefined));
-  const fetchOrder = useOrderStore((s) => s.fetchOrder);
   const submitRating = useRatingStore((s) => s.submitRating);
 
   const [foodStars, setFoodStars] = useState(0);
@@ -24,32 +22,6 @@ export default function RatingScreen() {
   const [partnerStars, setPartnerStars] = useState(0);
   const [comment, setComment] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const [loadingOrder, setLoadingOrder] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const [submittedRating, setSubmittedRating] = useState<OrderRating | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    if (!orderId) {
-      setLoadingOrder(false);
-      return;
-    }
-    setLoadingOrder(true);
-    void fetchOrder(orderId).finally(() => {
-      if (active) setLoadingOrder(false);
-    });
-    return () => { active = false; };
-  }, [orderId, fetchOrder]);
-
-  if (loadingOrder) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        <ScreenHeader title="Rate Order" />
-        <View style={styles.center}><Text style={styles.copy}>Loading order…</Text></View>
-      </SafeAreaView>
-    );
-  }
 
   if (!order) {
     return (
@@ -61,9 +33,6 @@ export default function RatingScreen() {
   }
 
   const submit = async () => {
-    if (!foodStars || !restaurantStars || submitting) return;
-    setSubmitting(true);
-    setError("");
     const rating = ratingService.buildRating({
       orderId: order.id,
       foodStars,
@@ -71,14 +40,8 @@ export default function RatingScreen() {
       deliveryPartnerStars: partnerStars,
       comment: comment.trim() || undefined,
     });
-    try {
-      setSubmittedRating(await submitRating(rating));
-      setSubmitted(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save your rating. Try again.");
-    } finally {
-      setSubmitting(false);
-    }
+    await submitRating(rating);
+    setSubmitted(true);
   };
 
   if (submitted) {
@@ -89,15 +52,6 @@ export default function RatingScreen() {
           <Icon name="star" size={46} color={colors.warning} />
           <Text style={typography.h1}>Thanks for rating!</Text>
           <Text style={styles.copy}>Your feedback helps {order.restaurantName} and Goocart improve.</Text>
-          {typeof submittedRating?.restaurantAverage === "number" ? (
-            <Text style={styles.copy}>Restaurant: {submittedRating.restaurantAverage.toFixed(1)} ★ · {submittedRating.restaurantRatingCount ?? 0} ratings</Text>
-          ) : null}
-          {typeof submittedRating?.foodAverage === "number" ? (
-            <Text style={styles.copy}>Food: {submittedRating.foodAverage.toFixed(1)} ★ · {submittedRating.foodRatingCount ?? 0} ratings</Text>
-          ) : null}
-          {typeof submittedRating?.partnerAverage === "number" ? (
-            <Text style={styles.copy}>Delivery partner: {submittedRating.partnerAverage.toFixed(1)} ★ · {submittedRating.partnerRatingCount ?? 0} ratings</Text>
-          ) : null}
         </View>
         <View style={styles.footer}>
           <PrimaryButton label="Back to Home" onPress={() => router.replace("/(tabs)/home")} />
@@ -121,7 +75,6 @@ export default function RatingScreen() {
 
         <View style={styles.group}>
           <Text style={typography.bodyStrong}>Delivery Partner</Text>
-          <Text style={styles.copy}>Optional</Text>
           <StarRating value={partnerStars} onChange={setPartnerStars} size={24} />
         </View>
 
@@ -136,8 +89,7 @@ export default function RatingScreen() {
         />
       </ScrollView>
       <View style={styles.footer}>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <PrimaryButton label={submitting ? "Saving…" : "Submit Rating"} onPress={() => void submit()} disabled={submitting || foodStars === 0 || restaurantStars === 0} />
+        <PrimaryButton label="Submit Rating" onPress={() => void submit()} disabled={foodStars === 0} />
       </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -153,5 +105,4 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: spacing.xl },
   thanksIcon: { fontSize: 44, color: colors.warning },
   copy: { ...typography.body, color: colors.muted, textAlign: "center" },
-  error: { ...typography.caption, color: colors.error },
 });

@@ -2,12 +2,13 @@ import { StyleSheet, Text, View } from "react-native";
 import { BillBreakdown } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
+import { FoodGiftStatus } from "@/services/FoodGiftService";
 
 type Props = {
   bill: BillBreakdown;
   couponCode: string | null;
   packagingFee?: number;
-  giftNote?: string | null;
+  foodGift?: FoodGiftStatus | null;
 };
 
 function Row({ label, value, strong, highlight }: { label: string; value: number; strong?: boolean; highlight?: boolean }) {
@@ -21,7 +22,7 @@ function Row({ label, value, strong, highlight }: { label: string; value: number
   );
 }
 
-export function BillSummary({ bill, couponCode, packagingFee = 0, giftNote = null }: Props) {
+export function BillSummary({ bill, couponCode, packagingFee = 0, foodGift }: Props) {
   const savings = bill.restaurantDiscount + bill.couponDiscount;
   return (
     <View style={styles.card}>
@@ -37,17 +38,13 @@ export function BillSummary({ bill, couponCode, packagingFee = 0, giftNote = nul
           </Text>
         </View>
       ) : null}
-      {giftNote ? (
-        <View style={styles.savings}>
-          <View style={styles.savingsIcon}>
-            <Icon name="offer" size={16} color="#B45309" />
-          </View>
-          <Text style={styles.savingsText}>{giftNote}</Text>
-        </View>
-      ) : null}
 
       <View style={styles.rows}>
         <Row label="Item Total" value={bill.itemTotal} />
+        {foodGift?.rewardLabel ? <Row label={foodGift.rewardLabel} value={0} highlight /> : null}
+        {!foodGift?.rewardLabel && foodGift?.nextRewardLabel ? (
+          <Text style={styles.giftHint}>Spend ₹{foodGift.amountToNextReward} more for {foodGift.nextRewardLabel.toLowerCase()}</Text>
+        ) : null}
         {bill.restaurantDiscount > 0 ? <Row label="Restaurant Discount" value={-bill.restaurantDiscount} highlight /> : null}
         {bill.couponDiscount > 0 ? <Row label={`Coupon${couponCode ? ` (${couponCode})` : ""} Discount`} value={-bill.couponDiscount} highlight /> : null}
         <Row label="Delivery Fee" value={bill.deliveryFee} />
@@ -88,6 +85,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   savingsText: { ...typography.bodyStrong, color: "#B45309", flex: 1 },
+  giftHint: { ...typography.caption, color: colors.success },
   rows: { gap: spacing.sm },
   row: { flexDirection: "row", justifyContent: "space-between" },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: spacing.xs },

@@ -29,6 +29,11 @@ export function setAuthToken(token: string | null) {
   authToken = token;
 }
 
+/** Internal snapshot for data stores that need auth state without importing the auth store. */
+export function getAuthToken(): string | null {
+  return authToken;
+}
+
 /** Called once by the auth store when hydration finishes, token or not. */
 export function markAuthReady() {
   resolveAuthReady();
@@ -79,8 +84,16 @@ export function apiGet<T>(path: string, params?: Record<string, string | number 
   return request<T>(path, { method: "GET", params });
 }
 
+export function apiGetWithHeaders<T>(path: string, params: Record<string, string | number | boolean | undefined> | undefined, headers: Record<string, string>): Promise<T> {
+  return request<T>(path, { method: "GET", params, headers });
+}
+
 export function apiPost<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+export function apiPostWithHeaders<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
+  return request<T>(path, { method: "POST", body: JSON.stringify(body), headers });
 }
 
 export function apiPatch<T>(path: string, body?: unknown): Promise<T> {

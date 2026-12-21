@@ -57,12 +57,20 @@ export default function Splash() {
         return;
       }
       await useLocationStore.getState().chooseLocation({
-        label: "Other",
+        label: sel.label || "Other",
         address: sel.address,
         city: sel.city,
         region: sel.region,
         latitude: sel.latitude,
         longitude: sel.longitude,
+        street: sel.street,
+        pincode: sel.pincode,
+        suburb: sel.suburb,
+        village: sel.village,
+        town: sel.town,
+        district: sel.district,
+        county: sel.county,
+        country: sel.country,
       });
     })();
   }, [authHydrated, locationHydrated, isSignedIn, hasLocation]);

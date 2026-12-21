@@ -1,6 +1,5 @@
 import type { HomeCategory } from "@/constants/serviceHome";
-import type { ServiceProduct } from "@/services/ServiceOrderService";
-import type { ServiceProductCategory } from "@/services/ServiceOrderService";
+import type { ServiceProduct, ServiceProductCategory } from "@/services/ServiceOrderService";
 
 function categoryKey(value: string): string {
   return value.trim().toLowerCase().replace(/[_\s]+/g, "-");

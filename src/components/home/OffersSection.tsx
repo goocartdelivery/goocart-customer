@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCatalogStore } from "@/store/useCatalogStore";
 import { Coupon } from "@/types";
-import { colors, radius, spacing } from "@/theme";
+import { colors, radius, spacing, typography } from "@/theme";
 import { RemoteImage } from "@/components/RemoteImage";
 
 function couponCopy(c: Coupon): string {
@@ -13,6 +13,12 @@ function couponCopy(c: Coupon): string {
       return `₹${c.value} OFF`;
     case "FREE_DELIVERY":
       return "FREE DELIVERY";
+    case "FREE_ITEM":
+      return "FREE ITEM";
+    case "FIXED_FARE":
+      return `FIXED ₹${c.value} FARE`;
+    default:
+      return "SPECIAL OFFER";
   }
 }
 
@@ -86,9 +92,9 @@ const styles = StyleSheet.create({
   },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.4)" },
   content: { padding: 14, gap: 2 },
-  value: { color: colors.white, fontSize: 22, fontWeight: "900", letterSpacing: -0.3 },
-  title: { color: "#F4F4F5", fontSize: 12.5, fontWeight: "700" },
-  rule: { color: "#D4D4D8", fontSize: 10.5, fontWeight: "500" },
+  value: { ...typography.h1, color: colors.white, fontSize: 24, fontWeight: "800", lineHeight: 29, letterSpacing: -0.45 },
+  title: { ...typography.bodyStrong, color: "#F4F4F5", fontSize: 13, lineHeight: 18 },
+  rule: { ...typography.caption, color: "#D4D4D8", fontSize: 11, lineHeight: 15 },
   codeChip: {
     alignSelf: "flex-start",
     marginTop: spacing.sm,
@@ -97,5 +103,5 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
-  code: { color: colors.white, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
+  code: { ...typography.captionStrong, color: colors.white, fontSize: 11, letterSpacing: 1.15 },
 });

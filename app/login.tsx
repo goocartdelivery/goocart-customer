@@ -18,9 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const logoFull = require("../assets/images/logo-full.png");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const heroImage = require("../assets/images/login_hero_image.webp");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

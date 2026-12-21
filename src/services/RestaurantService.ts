@@ -1,4 +1,5 @@
-import { apiGet } from "@/services/apiClient";
+import { apiGetForService } from "@/services/ServiceabilityService";
+import { useLocationStore } from "@/store/useLocationStore";
 import { FoodItem, MenuCategory, Restaurant } from "@/types";
 
 export type RestaurantFilter = {
@@ -46,7 +47,11 @@ export interface RestaurantServiceInterface {
 
 class ApiRestaurantService implements RestaurantServiceInterface {
   async listRestaurants(filter: RestaurantFilter = {}): Promise<Restaurant[]> {
-    const data = await apiGet<{ restaurants: Restaurant[] }>("/api/v1/catalog/restaurants", {
+    const selected = useLocationStore.getState().selected;
+    const location = filter.latitude !== undefined || filter.longitude !== undefined
+      ? { latitude: filter.latitude ?? null, longitude: filter.longitude ?? null, pincode: selected?.pincode }
+      : selected;
+    const data = await apiGetForService<{ restaurants: Restaurant[] }>("FOOD", "/api/v1/catalog/restaurants", {
       q: filter.search,
       minRating: filter.minRating,
       maxDeliveryMinutes: filter.maxDeliveryMinutes,
@@ -55,13 +60,13 @@ class ApiRestaurantService implements RestaurantServiceInterface {
       cuisine: filter.cuisine,
       latitude: filter.latitude ?? undefined,
       longitude: filter.longitude ?? undefined,
-    });
+    }, location);
     return data.restaurants;
   }
 
   async getRestaurantWithMenu(id: string) {
     try {
-      const data = await apiGet<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] }>(`/api/v1/catalog/restaurants/${id}`);
+      const data = await apiGetForService<{ restaurant: Restaurant; categories: MenuCategory[]; items: FoodItem[] }>("FOOD", `/api/v1/catalog/restaurants/${id}`);
       return data;
     } catch (error) {
       if (error instanceof Error && "code" in error && (error as { code: string }).code === "RESTAURANT_NOT_FOUND") return null;
@@ -70,11 +75,13 @@ class ApiRestaurantService implements RestaurantServiceInterface {
   }
 
   async searchFood(query: string, latitude?: number | null, longitude?: number | null): Promise<SearchResult> {
-    return apiGet<SearchResult>("/api/v1/catalog/search", { q: query, latitude: latitude ?? undefined, longitude: longitude ?? undefined });
+    const selected = useLocationStore.getState().selected;
+    const location = latitude != null && longitude != null ? { latitude, longitude, pincode: selected?.pincode } : selected;
+    return apiGetForService<SearchResult>("FOOD", "/api/v1/catalog/search", { q: query, latitude: latitude ?? undefined, longitude: longitude ?? undefined }, location);
   }
 
   async dishesByCategory(keywords: string[]): Promise<Dish[]> {
-    const data = await apiGet<{ items: Dish[] }>("/api/v1/catalog/dishes", { q: keywords.join(" ") });
+    const data = await apiGetForService<{ items: Dish[] }>("FOOD", "/api/v1/catalog/dishes", { q: keywords.join(" ") });
     return data.items;
   }
 }

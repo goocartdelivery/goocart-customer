@@ -1,26 +1,26 @@
-import { apiGet } from "@/services/apiClient";
+import { apiGetForService } from "@/services/ServiceabilityService";
 
-export type ComboOfferItem = {
+export type VegetableComboItem = {
   productId: string;
   price: number;
   quantity: number;
-  unit?: string;
-  variantKey?: string;
+  unit: string;
+  variantKey: string;
   name: string;
-  description?: string;
-  imageUrl?: string | null;
+  description: string;
+  imageUrl: string | null;
   stock: number;
   vendorId: string;
   vendorName: string;
-  category?: string;
-  mrp?: number | null;
-  variants?: { key: string; name: string; unit?: string; price: number }[];
-  prescriptionRequired?: boolean;
-  rating?: number;
-  eta?: string;
+  category: string;
+  mrp: number | null;
+  variants: { key: string; name: string; unit?: string | null; price: number }[];
+  prescriptionRequired: boolean;
+  rating: number;
+  eta: string;
 };
 
-export type ComboOffer = {
+export type VegetableComboOffer = {
   id: string;
   service: string;
   title: string;
@@ -28,21 +28,18 @@ export type ComboOffer = {
   imageUrl: string | null;
   comboPrice: number;
   maxItems: number;
-  items: ComboOfferItem[];
+  items: VegetableComboItem[];
   active: boolean;
-  sortOrder: number;
+  offerOpen: boolean;
   endsAt: string | null;
-  offerOpen?: boolean;
 };
 
-export async function fetchComboOffers(service = "Vegetables"): Promise<ComboOffer[]> {
-  const data = await apiGet<{ offers: ComboOffer[] }>(
-    `/api/v1/customer/combo-offers?service=${encodeURIComponent(service)}`,
-  );
-  return data.offers ?? [];
+export async function fetchVegetableComboOffers(): Promise<VegetableComboOffer[]> {
+  const data = await apiGetForService<{ offers: VegetableComboOffer[] }>("VEGETABLES", "/api/v1/customer/combo-offers", { service: "Vegetables" });
+  return data.offers.filter((offer) => offer.offerOpen && offer.items.length >= offer.maxItems);
 }
 
-export async function fetchComboOffer(id: string): Promise<ComboOffer> {
-  const data = await apiGet<{ offer: ComboOffer }>(`/api/v1/customer/combo-offers/${encodeURIComponent(id)}`);
+export async function fetchVegetableComboOffer(id: string): Promise<VegetableComboOffer> {
+  const data = await apiGetForService<{ offer: VegetableComboOffer }>("VEGETABLES", `/api/v1/customer/combo-offers/${encodeURIComponent(id)}`);
   return data.offer;
 }

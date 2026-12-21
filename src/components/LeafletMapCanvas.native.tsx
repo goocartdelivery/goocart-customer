@@ -1,5 +1,7 @@
 import { forwardRef, useImperativeHandle, useRef } from "react";
 import { Platform, StyleSheet } from "react-native";
+import WebViewAndroid from "react-native-webview/lib/WebView.android";
+import WebViewIOS from "react-native-webview/lib/WebView.ios";
 
 // Import the platform-specific implementation directly. The package root
 // (`react-native-webview`) can resolve to the stub WebView.tsx that only
@@ -7,8 +9,8 @@ import { Platform, StyleSheet } from "react-native";
 // extensions — common with Expo web dual-targets and some bundler setups.
 const NativeWebView =
   Platform.OS === "ios"
-    ? require("react-native-webview/lib/WebView.ios").default
-    : require("react-native-webview/lib/WebView.android").default;
+    ? WebViewIOS
+    : WebViewAndroid;
 
 export type LeafletMapCanvasHandle = {
   setView: (latitude: number, longitude: number, zoom?: number) => void;

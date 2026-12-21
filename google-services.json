@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "99600183913-n9678es86kr2k1rj0cgpcrpkv7gt7au4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.goocart.customer",
+            "certificate_hash": "fab6ca1da96ff87daf01500f50fdc579317de654"
+          }
+        },
+        {
           "client_id": "99600183913-7jvsfupiuou161tibo9d75uagqmusucg.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -21,6 +29,9 @@
       "api_key": [
         {
           "current_key": "AIzaSyBfoazD2H5UmRgyFXrYesMJt1N24M3KWuc"
+        },
+        {
+          "current_key": "AIzaSyBW4oyMY_1zM29sml3OmJiXGqVDOr2cNys"
         }
       ],
       "services": {
@@ -28,7 +39,53 @@
           "other_platform_oauth_client": [
             {
               "client_id": "99600183913-7jvsfupiuou161tibo9d75uagqmusucg.apps.googleusercontent.com",
-              "client_type": 3  
+              "client_type": 3
+            },
+            {
+              "client_id": "99600183913-bf9a4lj431erbcjt0rqbaeq3p4mlcdg0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.goocart.customer"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:99600183913:android:d4874c2bca6de81bdd28f8",
+        "android_client_info": {
+          "package_name": "com.goocart.customers"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "99600183913-7jvsfupiuou161tibo9d75uagqmusucg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBfoazD2H5UmRgyFXrYesMJt1N24M3KWuc"
+        },
+        {
+          "current_key": "AIzaSyBW4oyMY_1zM29sml3OmJiXGqVDOr2cNys"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "99600183913-7jvsfupiuou161tibo9d75uagqmusucg.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "99600183913-bf9a4lj431erbcjt0rqbaeq3p4mlcdg0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.goocart.customer"
+              }
             }
           ]
         }

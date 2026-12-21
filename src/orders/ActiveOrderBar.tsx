@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useActiveOrders, ActiveOrder } from "@/orders/useActiveOrders";
@@ -18,6 +18,15 @@ type Props = {
 export function ActiveOrderBar({ bottomOffset }: Props) {
   const { activeOrders, hasActive, loading } = useActiveOrders();
   const progress = useMemo(() => new Animated.Value(0), []);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    const currentIds = new Set(activeOrders.map((order) => order.order.id));
+    setDismissedIds((previous) => {
+      const next = new Set([...previous].filter((id) => currentIds.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [activeOrders]);
 
   useEffect(() => {
     Animated.timing(progress, { toValue: 1, duration: 260, useNativeDriver: true }).start();
@@ -26,28 +35,42 @@ export function ActiveOrderBar({ bottomOffset }: Props) {
   if (!hasActive && loading) return null;
   if (!hasActive) return null;
 
-  const entry = activeOrders[0];
-  const extraCount = activeOrders.length - 1;
+  const entry = activeOrders.find((order) => !dismissedIds.has(order.order.id));
+  if (!entry) return null;
+  const extraCount = activeOrders.filter((order) => order.order.id !== entry.order.id && !dismissedIds.has(order.order.id)).length;
 
   return (
     <Animated.View style={[styles.wrap, { bottom: bottomOffset, opacity: progress, transform: [{ translateY: Animated.multiply(progress, -1).interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]} pointerEvents="box-none">
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => open(entry)}
-        style={({ pressed }) => [styles.bar, pressed && styles.pressed]}
-      >
-        <LiveDot color={entry.kind === "food" ? colors.primary : colors.success} />
-        <View style={{ flex: 1, gap: 1 }}>
-          <Text style={styles.eta} numberOfLines={1}>
-            {etaLine(entry)}
-          </Text>
-          <Text style={styles.sub} numberOfLines={1}>
-            {placeLine(entry)}
-            {extraCount > 0 ? ` · +${extraCount} more` : ""}
-          </Text>
-        </View>
-        <Icon name="forward" size={16} color={colors.white} />
-      </Pressable>
+      <View style={styles.bar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${etaLine(entry)}. ${placeLine(entry)}. Open activity.`}
+          onPress={() => open(entry)}
+          style={({ pressed }) => [styles.openAction, pressed && styles.pressed]}
+        >
+          <LiveDot color={entry.kind === "food" ? colors.primary : colors.success} />
+          <View style={styles.copy}>
+            <Text style={styles.eta} numberOfLines={1}>
+              {etaLine(entry)}
+            </Text>
+            <Text style={styles.sub} numberOfLines={1}>
+              {placeLine(entry)}
+              {extraCount > 0 ? ` · +${extraCount} more` : ""}
+            </Text>
+          </View>
+          <Icon name="forward" size={16} color={colors.white} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss order notification"
+          accessibilityHint="This hides the banner. Your order remains active in Activity."
+          onPress={() => setDismissedIds((previous) => new Set(previous).add(entry.order.id))}
+          hitSlop={8}
+          style={({ pressed }) => [styles.dismissButton, pressed && styles.pressed]}
+        >
+          <Icon name="close" size={17} color={colors.white} />
+        </Pressable>
+      </View>
     </Animated.View>
   );
 }
@@ -95,17 +118,19 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
     backgroundColor: colors.dark,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 12,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
     elevation: 8,
     shadowColor: "#000",
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
   },
+  openAction: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 12 },
+  copy: { flex: 1, minWidth: 0, gap: 1 },
+  dismissButton: { width: 36, height: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
   pressed: { opacity: 0.9 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   eta: { ...typography.bodyStrong, color: colors.white, fontSize: 13 },

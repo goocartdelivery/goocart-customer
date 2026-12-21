@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Address } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
+import { formatReadableAddress, getReadableLocationName } from "@/utils/locationAddress";
 
 export function AddressCard({
   address,
@@ -14,15 +15,19 @@ export function AddressCard({
   onPress?: () => void;
   onLongPress?: () => void;
 }) {
+  const details = formatReadableAddress(
+    [address.line1, address.street, address.landmark, address.city, address.state, address.pincode],
+    "Address details unavailable",
+  );
   return (
     <Pressable onPress={onPress} onLongPress={onLongPress} style={[styles.row, selected && styles.rowSelected]}>
       <View style={styles.icon}>
         <Text style={styles.iconText}>{address.label[0]}</Text>
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={typography.bodyStrong}>{address.label}</Text>
+        <Text style={typography.bodyStrong}>{getReadableLocationName(address.label, details, address.city)}</Text>
         <Text style={typography.caption} numberOfLines={2}>
-          {[address.line1, address.landmark, address.city, address.state, address.pincode].filter(Boolean).join(", ")}
+          {details}
         </Text>
         <Text style={typography.caption}>
           {address.contactName} · {address.contactPhone}

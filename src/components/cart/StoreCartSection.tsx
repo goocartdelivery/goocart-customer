@@ -27,13 +27,16 @@ type Props = {
   onInc: (lineId: string) => void;
   onDec: (lineId: string) => void;
   onRemove: (lineId: string) => void;
+  onRemoveCombo: () => void;
   onClear: () => void;
   onCheckout: () => void;
 };
 
-export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear, onCheckout }: Props) {
+export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onRemoveCombo, onClear, onCheckout }: Props) {
   const comboItems = items.filter((item) => Boolean(item.comboPackId));
   const regularItems = items.filter((item) => !item.comboPackId);
+  const mixedStores = new Set(items.map((item) => item.vendorId).filter(Boolean)).size > 1;
+  const storeName = mixedStores ? "MULTIPLE STORES" : items.find((item) => item.vendorName?.trim())?.vendorName?.trim().toUpperCase() || "GOOCART STORE";
   const renderItem = (item: StoreCartLineItem) => (
     <View key={item.lineId} style={styles.itemRow}>
       <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.photo} />
@@ -43,13 +46,14 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
           <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
         </View>
         <Text style={styles.serviceTag}>{SERVICE_LABEL[item.service]}</Text>
+        {item.vendorName ? <Text style={styles.serviceTag} numberOfLines={1}>{item.vendorName}</Text> : null}
         {item.prescriptionRequired ? (
           <View style={styles.rxBadge}><Text style={styles.rxText}>Rx · PRESCRIPTION REQUIRED</Text></View>
         ) : null}
         {item.comboPackId ? <Text style={styles.comboIncluded}>Included · {item.variantName || item.unit || ""} ₹{item.unitPrice}</Text> : <Text style={styles.unitPrice}>{item.variantName ? `${item.variantName} · ` : item.unit ? `${item.unit} · ` : ""}₹{item.unitPrice}</Text>}
       </View>
       <View style={styles.actions}>
-        {item.comboPackId ? <Text style={styles.comboQuantity}>Qty {item.quantity}</Text> : (
+        {item.comboPackId ? <Text style={styles.comboQuantity}>Qty 1</Text> : (
           <>
             <Pressable onPress={() => onRemove(item.lineId)} style={styles.removeBtn} hitSlop={8}>
               <Icon name="close" size={14} color={colors.muted} />
@@ -65,7 +69,7 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleWrap}>
-          <Text style={styles.eyebrow}>GO CART STORE</Text>
+          <Text style={styles.eyebrow} numberOfLines={1}>{storeName}</Text>
           <Text style={styles.title}>Store Cart</Text>
         </View>
         <Pressable onPress={onClear} style={styles.clearBtn} hitSlop={8}>
@@ -94,7 +98,10 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
         ) : null}
         {comboItems.length > 0 ? (
           <View style={styles.cartGroup}>
-            <Text style={[styles.groupTitle, styles.comboGroupTitle]}>Vegetable combo · {comboItems.length} included</Text>
+            <View style={styles.comboHeading}>
+              <Text style={[styles.groupTitle, styles.comboGroupTitle]}>Vegetable combo · {comboItems.length} included</Text>
+              <Pressable accessibilityRole="button" onPress={onRemoveCombo} hitSlop={8}><Text style={styles.removeCombo}>Remove combo</Text></Pressable>
+            </View>
             <Text style={styles.comboGroupHint}>Combo selections are separate from regular vegetables. Add extra quantities from regular items.</Text>
             {comboItems.map(renderItem)}
           </View>
@@ -115,8 +122,9 @@ export function StoreCartSection({ items, bill, onInc, onDec, onRemove, onClear,
         {bill.couponDiscount > 0 ? <Text style={styles.saved}>Combo price applied · saved ₹{bill.couponDiscount}</Text> : null}
       </View>
 
-      <Pressable accessibilityRole="button" onPress={onCheckout} style={({ pressed }) => [styles.checkoutBtn, pressed && styles.pressed]}>
-        <Text style={styles.checkoutText}>Proceed to Store Checkout · ₹{bill.total}</Text>
+      {mixedStores ? <Text accessibilityRole="alert" style={styles.storeWarning}>These items come from different stores. Remove items from one store before checkout.</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: mixedStores }} onPress={onCheckout} disabled={mixedStores} style={({ pressed }) => [styles.checkoutBtn, pressed && styles.pressed, mixedStores && styles.checkoutDisabled]}>
+        <Text style={styles.checkoutText}>{mixedStores ? "Choose items from one store" : `Proceed to Store Checkout · ₹${bill.total}`}</Text>
       </Pressable>
     </View>
   );
@@ -160,6 +168,10 @@ const styles = StyleSheet.create({
   cartGroup: { gap: 0 },
   groupTitle: { ...typography.bodyStrong, color: colors.text, paddingTop: spacing.sm, paddingBottom: spacing.xs },
   comboGroupTitle: { color: colors.success },
+  comboHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  removeCombo: { ...typography.captionStrong, color: colors.error },
+  storeWarning: { ...typography.caption, color: colors.error },
+  checkoutDisabled: { opacity: 0.55 },
   comboGroupHint: { ...typography.caption, color: colors.muted, marginBottom: spacing.xs },
   itemRow: {
     flexDirection: "row",
@@ -171,7 +183,7 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", justifyContent: "space-between" },
   photo: { width: 56, height: 56, borderRadius: radius.md },
-  info: { flex: 1, gap: 2 },
+  info: { flex: 1, minWidth: 0, gap: 2 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   serviceDot: { fontSize: 8 },
   name: { ...typography.bodyStrong, flex: 1 },
@@ -188,7 +200,7 @@ const styles = StyleSheet.create({
   unitPrice: { ...typography.caption, fontWeight: "700", marginTop: 2 },
   comboIncluded: { ...typography.caption, color: colors.success, fontWeight: "700", marginTop: 2 },
   comboQuantity: { ...typography.captionStrong, color: colors.primary, borderWidth: 1, borderColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
-  actions: { alignItems: "flex-end", gap: spacing.sm },
+  actions: { minWidth: 76, alignItems: "flex-end", gap: spacing.sm },
   removeBtn: {
     width: 24,
     height: 24,

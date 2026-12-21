@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { EmptyState } from "@/components/EmptyState";
@@ -35,6 +35,7 @@ const STEP_LABEL: Record<string, string> = {
 // divider-based language used across the whole Order section.
 export default function ServiceOrderTrackingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
   const [order, setOrder] = useState<ServiceOrder | null>(null);
   const [notFound, setNotFound] = useState(false);
   const { reorderService, busy: reorderBusy } = useReorder();
@@ -62,11 +63,12 @@ export default function ServiceOrderTrackingScreen() {
 
   // Keep an active ride/order current, but stop polling once it has completed
   // or been cancelled. The tracking page itself does not reload.
+  const shouldPoll = Boolean(order && isServiceOngoing(order.status));
   useEffect(() => {
-    if (!order || !isServiceOngoing(order.status)) return;
+    if (!shouldPoll) return;
     const interval = setInterval(() => void load(), POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [load, order?.status]);
+  }, [load, shouldPoll]);
 
   if (notFound && !order) {
     return (
@@ -92,6 +94,7 @@ export default function ServiceOrderTrackingScreen() {
 
   const isRide = order.service === "Bike Taxi";
   const isParcel = order.service === "Parcel";
+  const isStore = !isRide && !isParcel;
   const finalStatus = isRide ? "COMPLETED" : "DELIVERED";
   const cancelled = isServiceCancelled(order.status);
   const finished = order.status === finalStatus;
@@ -104,8 +107,8 @@ export default function ServiceOrderTrackingScreen() {
   const pickup = String(order.details.pickup ?? "");
   const drop = String(order.details.drop ?? "");
   const distanceKm = order.details.distanceKm;
-  const items: { name?: string; quantity?: number; price?: number }[] = Array.isArray(order.details.items)
-    ? (order.details.items as { name?: string; quantity?: number; price?: number }[])
+  const items: { name?: string; quantity?: number; price?: number; imageUrl?: string | null }[] = Array.isArray(order.details.items)
+    ? (order.details.items as { name?: string; quantity?: number; price?: number; imageUrl?: string | null }[])
     : [];
   const brand = order.vendorName || order.service;
   const meta = isRide || isParcel ? (isRide ? "Bike Taxi" : "Parcel") : "GoCart Store";
@@ -119,7 +122,7 @@ export default function ServiceOrderTrackingScreen() {
   const dropLongitude = coordinate(order.details.dropLongitude);
   const hasRouteCoordinates = [pickupLatitude, pickupLongitude, dropLatitude, dropLongitude].every(Number.isFinite);
   const hasPartnerFix = Number.isFinite(order.partner?.latitude) && Number.isFinite(order.partner?.longitude);
-  const jobRoutePanel = (isRide || isParcel || hasRouteCoordinates) && (pickup || drop) ? (
+  const jobRoutePanel = (isRide || isParcel || isStore) && (pickup || drop) ? (
     <Section>
       <SectionTitle>{isRide ? "YOUR TRIP" : "PARCEL ROUTE"}</SectionTitle>
       {hasRouteCoordinates ? (
@@ -147,7 +150,8 @@ export default function ServiceOrderTrackingScreen() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScreenHeader title={order.reference} onBack={() => router.back()} />
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, isStore && !finished && !cancelled && styles.scrollWithFooter]} showsVerticalScrollIndicator={false}>
+        {!finished && !cancelled && isStore ? jobRoutePanel : null}
         {/* Status hero */}
         {isRide || isParcel ? (
           <View style={[styles.jobStatusHero, { backgroundColor: isRide ? "#24211C" : "#123A63" }]}>
@@ -160,6 +164,19 @@ export default function ServiceOrderTrackingScreen() {
               <Text style={styles.jobHeroRef}>{order.reference}</Text>
             </View>
             <View style={styles.jobHeroBadge}>{serviceStatusBadge(order.status)}</View>
+          </View>
+        ) : isStore ? (
+          <View style={styles.storeStatusCard}>
+            <View style={styles.storeStatusTop}>
+              <View style={styles.liveBadge}><View style={styles.liveDot} /><Text style={styles.liveText}>{finished ? "COMPLETE" : cancelled ? "CANCELLED" : "LIVE"}</Text></View>
+              <Icon name="bike" size={21} color={colors.primary} />
+            </View>
+            <Text style={styles.storeStatusTitle}>
+              {finished ? "Order delivered" : cancelled ? "Order cancelled" : pending && !order.partner ? "Matching you with a nearby partner…" : statusLabel}
+            </Text>
+            <Text style={styles.storeStatusCopy}>
+              {finished ? "Your order has been delivered." : cancelled ? "This order is no longer active." : pending && !order.partner ? "We’re finding the best delivery partner near you." : `${brand} · ${order.service}`}
+            </Text>
           </View>
         ) : (
           <View style={{ gap: 6 }}>
@@ -186,16 +203,6 @@ export default function ServiceOrderTrackingScreen() {
             ) : null}
 
             {/* Route / fare */}
-            {!(isRide || isParcel) && (pickup || drop) ? (
-              <Section>
-                <SectionTitle>DELIVERY DETAILS</SectionTitle>
-                <View style={styles.routeCard}>
-                  {pickup ? <View style={styles.locRow}><View style={[styles.locDot, { backgroundColor: accent }]} /><Text style={styles.locText}>{pickup}</Text></View> : null}
-                  {drop ? <View style={styles.locRow}><View style={[styles.locDot, styles.locDotEnd]} /><Text style={styles.locText}>{drop}</Text></View> : null}
-                </View>
-              </Section>
-            ) : null}
-
             {/* Products */}
             {items.length ? (
               <Section>
@@ -203,7 +210,7 @@ export default function ServiceOrderTrackingScreen() {
                 <View style={{ gap: spacing.md }}>
                   {items.map((item, index) => (
                     <View key={`${item.name ?? "item"}-${index}`} style={styles.itemRow}>
-                      <MonogramTile label={item.name ?? "I"} size={40} color={colors.success} radiusValue={8} />
+                      <RemoteImage uri={item.imageUrl} fallbackLabel={item.name ?? "I"} style={styles.productPhoto} />
                       <View style={{ flex: 1 }}>
                         <Text style={typography.bodyStrong} numberOfLines={1}>{item.name ?? "Item"}</Text>
                         <Text style={styles.muted}>Qty {item.quantity ?? 1}</Text>
@@ -260,12 +267,12 @@ export default function ServiceOrderTrackingScreen() {
             {/* Progress */}
             <Section>
               <SectionTitle>ORDER PROGRESS</SectionTitle>
-              <StatusStepper kind={isRide ? "ride" : "store"} status={order.status} />
+              <StatusStepper kind={isRide ? "ride" : "store"} status={order.status} orientation={isStore ? "horizontal" : "vertical"} />
             </Section>
           </>
         )}
 
-        {jobRoutePanel}
+        {(isRide || isParcel) ? jobRoutePanel : null}
 
         {finished || cancelled ? (
           <View style={styles.actions}>
@@ -290,6 +297,14 @@ export default function ServiceOrderTrackingScreen() {
           <PrimaryButton label="Reorder" variant="secondary" loading={reorderBusy} onPress={() => order && void reorderService(order)} />
         ) : null}
       </ScrollView>
+      {!finished && !cancelled && isStore ? (
+        <View style={[styles.stickyHelp, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/support/[orderId]", params: { orderId: order.id } })} style={styles.helpButton}>
+            <Icon name="help" size={18} color={colors.text} />
+            <Text style={styles.helpText}>Need Help?</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -315,6 +330,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   loadingWrap: { padding: spacing.xl },
   scroll: { padding: spacing.xl, paddingBottom: 48, gap: spacing.sm, width: "100%", maxWidth: 820, alignSelf: "center" },
+  scrollWithFooter: { paddingBottom: 112 },
   eyebrow: { ...typography.captionStrong, fontSize: 10, letterSpacing: 1.2, color: colors.primary, textTransform: "uppercase" },
   title: { ...typography.h1, fontSize: 26 },
   muted: { ...typography.caption, color: colors.muted },
@@ -341,6 +357,17 @@ const styles = StyleSheet.create({
   jobHeroTitle: { ...typography.h2, color: colors.white, fontSize: 18 },
   jobHeroRef: { ...typography.caption, color: "#C8C5C0", fontSize: 11 },
   jobHeroBadge: { alignSelf: "flex-start" },
+  storeStatusCard: { backgroundColor: "#FFF8F4", borderWidth: 1, borderColor: "#FFE0D2", borderRadius: radius.xl, padding: spacing.lg, gap: spacing.xs },
+  storeStatusTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  liveBadge: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.primaryMuted, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 4 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
+  liveText: { fontSize: 9, color: colors.primary, fontWeight: "900", letterSpacing: 0.8 },
+  storeStatusTitle: { ...typography.h2, fontSize: 19 },
+  storeStatusCopy: { ...typography.body, color: colors.muted },
+  productPhoto: { width: 48, height: 48, borderRadius: 12 },
+  stickyHelp: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
+  helpButton: { minHeight: 50, borderRadius: radius.pill, backgroundColor: "#F3F5F7", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  helpText: { ...typography.bodyStrong },
   routeCard: { gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md },
   routeStopLabel: { fontSize: 9, fontWeight: "900", letterSpacing: 1, color: colors.muted },
   routeConnector: { width: 1, height: 16, backgroundColor: colors.border, marginLeft: 4 },

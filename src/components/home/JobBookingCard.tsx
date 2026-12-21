@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Icon } from "@/components/Icon";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { BookingSuccessModal } from "@/components/BookingSuccessModal";
 import { FareOverlay } from "@/components/FareOverlay";
 import { RideMapPreview } from "@/components/RideMapPreview";
 import { ServiceConfig } from "@/constants/serviceHome";
@@ -12,6 +13,7 @@ import { useRideBookingStore, RideLocation } from "@/store/useRideBookingStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { colors, radius, spacing, typography } from "@/theme";
+import { formatReadableAddress } from "@/utils/locationAddress";
 
 let pricingCache: ServicePricing | null = null;
 let pricingPromise: Promise<ServicePricing | null> | null = null;
@@ -53,20 +55,26 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
   const [activeJob, setActiveJob] = useState<ServiceOrder | null>(null);
+  const [bookingConfirmation, setBookingConfirmation] = useState<{ reference: string; total: number } | null>(null);
   const [checkingActiveJob, setCheckingActiveJob] = useState(true);
   const fareRequestSeq = useRef(0);
+  const selectedLatitude = selectedLocation?.latitude;
+  const selectedLongitude = selectedLocation?.longitude;
+  const selectedAddress = selectedLocation?.address;
+  const selectedLabel = selectedLocation?.label;
+  const selectedCity = selectedLocation?.city;
 
   const tripKey = tripKeyFor(pickup, drop);
   const previewIsCurrent = preview !== null && previewFor === tripKey && Boolean(preview.distanceKm);
 
   useEffect(() => {
-    if (pickup || !selectedLocation || selectedLocation.latitude == null || selectedLocation.longitude == null) return;
+    if (pickup || selectedLatitude == null || selectedLongitude == null) return;
     setPickup({
-      latitude: selectedLocation.latitude,
-      longitude: selectedLocation.longitude,
-      address: selectedLocation.address || `${selectedLocation.label}, ${selectedLocation.city}`,
+      latitude: selectedLatitude,
+      longitude: selectedLongitude,
+      address: selectedAddress || `${selectedLabel}, ${selectedCity}`,
     });
-  }, [pickup, selectedLocation?.latitude, selectedLocation?.longitude, selectedLocation?.address, selectedLocation?.label, selectedLocation?.city, setPickup]);
+  }, [pickup, selectedLatitude, selectedLongitude, selectedAddress, selectedLabel, selectedCity, setPickup]);
 
   useEffect(() => {
     void servicePricing(config.tabLabel).then(setPricing);
@@ -183,9 +191,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
       });
       setPreview(null);
       setPreviewFor(null);
-      Alert.alert("Confirmed", `${order.reference} has been booked for ₹${order.total}.`, [
-        { text: "View activity", onPress: () => router.replace("/(tabs)/activity") },
-      ]);
+      setBookingConfirmation({ reference: order.reference, total: order.total });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not book this request.");
     } finally {
@@ -203,7 +209,11 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
 
   const savedPlaces = addresses.filter((a) => a.latitude != null);
   const applySaved = (field: "pickup" | "drop", a: (typeof addresses)[number]) => {
-    const loc: RideLocation = { latitude: a.latitude, longitude: a.longitude, address: `${a.line1}, ${a.city}` };
+    const loc: RideLocation = {
+      latitude: a.latitude,
+      longitude: a.longitude,
+      address: formatReadableAddress([a.line1, a.street, a.landmark, a.city, a.state, a.pincode], "Address details unavailable"),
+    };
     setPreview(null);
     setPreviewFor(null);
     setError("");
@@ -212,6 +222,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
   };
 
   return (
+    <>
     <View style={[styles.card, { borderTopColor: config.theme.primary }]}>
       <View style={styles.introRow}>
         <View style={[styles.serviceIcon, { backgroundColor: config.theme.primaryMuted }]}>
@@ -257,7 +268,7 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
             >
               <Icon name="location" size={12} color={colors.primary} />
               <Text style={styles.savedText} numberOfLines={1}>
-                {a.label}: {a.line1}
+                {a.label}: {formatReadableAddress([a.line1, a.street, a.landmark, a.city, a.state, a.pincode], "Address details unavailable")}
               </Text>
             </Pressable>
           ))}
@@ -322,6 +333,15 @@ export function JobBookingCard({ config }: { config: ServiceConfig }) {
         </>
       )}
     </View>
+    <BookingSuccessModal
+      visible={bookingConfirmation !== null}
+      title={isParcel ? "Parcel booked" : "Ride booked"}
+      reference={bookingConfirmation?.reference ?? ""}
+      amount={bookingConfirmation?.total ?? 0}
+      onClose={() => setBookingConfirmation(null)}
+      onViewActivity={() => router.replace("/(tabs)/activity")}
+    />
+    </>
   );
 }
 

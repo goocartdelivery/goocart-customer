@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
 import { HomeCategory, serviceConfig } from "@/constants/serviceHome";
 import { colors, radius, spacing, typography } from "@/theme";
@@ -10,7 +10,11 @@ import { useBackendServicesStore } from "@/store/useBackendServicesStore";
 import { useCategorySelectionStore } from "@/store/useCategorySelectionStore";
 import { useServiceHomeStore, useServiceProducts, useServiceProductCategories } from "@/store/useServiceHomeStore";
 import { productCategoriesFromProducts } from "@/utils/productCategories";
-import { ServiceType } from "@/types";
+import { foodCategoriesFromRestaurants } from "@/constants/foodCategories";
+import { restaurantService } from "@/services/RestaurantService";
+import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
+import { Restaurant, ServiceType } from "@/types";
+import { useLocationStore } from "@/store/useLocationStore";
 
 export default function CategoriesScreen() {
   const active = useActiveServiceStore((s) => s.active);
@@ -29,6 +33,10 @@ export default function CategoriesScreen() {
   const products = useServiceProducts(browseService);
   const backendCategories = useServiceProductCategories(browseService);
   const loadProducts = useServiceHomeStore((s) => s.loadProducts);
+  const location = useLocationStore((s) => s.selected);
+  const [foodRestaurants, setFoodRestaurants] = useState<Restaurant[]>([]);
+  const [adminFoodCategories, setAdminFoodCategories] = useState<ServiceProductCategory[]>([]);
+  const [foodCategoriesLoading, setFoodCategoriesLoading] = useState(false);
 
   useEffect(() => { void loadServices(); }, [loadServices]);
 
@@ -38,13 +46,36 @@ export default function CategoriesScreen() {
     }
   }, [active, browseServices, servicesState, setActive]);
 
-  useEffect(() => {
-    if (config.kind === "products") void loadProducts(browseService);
-  }, [browseService, config.kind, loadProducts]);
+  useFocusEffect(useCallback(() => {
+    if (config.kind === "products") {
+      void loadProducts(browseService, true);
+      return;
+    }
+    if (config.kind !== "food") return;
+    let cancelled = false;
+    setFoodCategoriesLoading(true);
+    Promise.all([
+      restaurantService.listRestaurants({ latitude: location?.latitude, longitude: location?.longitude }).catch(() => []),
+      serviceOrderService.productCategories("FOOD").catch(() => []),
+    ])
+      .then(([restaurants, categories]) => {
+        if (cancelled) return;
+        setFoodRestaurants(restaurants.filter((row) => row.isOpen));
+        setAdminFoodCategories(categories);
+      })
+      .finally(() => {
+        if (!cancelled) setFoodCategoriesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [browseService, config.kind, loadProducts, location?.latitude, location?.longitude]));
 
   const categories = useMemo(
-    () => (config.kind === "products" ? productCategoriesFromProducts(products, config.categories, backendCategories) : config.categories),
-    [config, products, backendCategories],
+    () => config.kind === "products"
+      ? productCategoriesFromProducts(products, config.categories, backendCategories)
+      : config.kind === "food"
+        ? foodCategoriesFromRestaurants(foodRestaurants, adminFoodCategories)
+        : config.categories,
+    [config, products, backendCategories, foodRestaurants, adminFoodCategories],
   );
 
   const selectedKey = useMemo(() => {
@@ -112,6 +143,17 @@ export default function CategoriesScreen() {
               All
             </Text>
           </Pressable>
+
+          {config.kind === "food" && foodCategoriesLoading ? (
+            <View style={styles.loadingRow} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={typography.caption}>Refreshing live food categories…</Text>
+            </View>
+          ) : null}
+
+          {!foodCategoriesLoading && categories.length === 0 ? (
+            <Text style={styles.emptyCategories}>No categories available right now.</Text>
+          ) : null}
 
           {categories.map((c) => {
             const selected = selectedKey === c.key;
@@ -226,6 +268,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: colors.text,
+    textAlign: "center",
+  },
+  loadingRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+  },
+  emptyCategories: {
+    ...typography.caption,
+    width: "100%",
+    paddingVertical: spacing.lg,
     textAlign: "center",
   },
 });

@@ -6,7 +6,7 @@ import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useBackendServicesStore } from "@/store/useBackendServicesStore";
 import { serviceConfig } from "@/constants/serviceHome";
 import { mediaUrl } from "@/services/mediaUrl";
-import { colors, radius, spacing, typography } from "@/theme";
+import { colors, spacing, typography } from "@/theme";
 
 // Large category selector shown ABOVE the banner. Tapping a tab updates the
 // single activeService store — the whole homepage reacts to it, no navigation,
@@ -78,7 +78,6 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
       // JS driver (not native): this value feeds the header→tab connection
       // which also animates colors/opacity on the JS thread, and React Native
       // forbids mixing native + JS consumers of the same animated node.
-      // eslint-disable-next-line react-hooks/refs
       Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
         useNativeDriver: false,
         listener: (event: { nativeEvent: { contentOffset: { x: number } } }) => {

@@ -51,7 +51,7 @@ module.exports = function withGoogleMapsValidation(config) {
             "cannot render on Android without one, so this build would ship " +
             "a blank map.\n\n" +
             "Set GOOCART_ANDROID_GOOGLE_MAPS_API_KEY to a real key " +
-            "restricted to package com.goocart.customer.\n" +
+            "restricted to package com.goocart.customers.\n" +
             "  → EAS Dashboard > Project > Environment variables, or\n" +
             "  → eas env:create --environment preview --name GOOCART_ANDROID_GOOGLE_MAPS_API_KEY\n\n" +
             "Then rebuild.",

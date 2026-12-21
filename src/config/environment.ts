@@ -1,4 +1,4 @@
-import Constants from "expo-constants";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
 
 // Where the app finds the Goocart backend.
@@ -96,7 +96,7 @@ export const API_TIMEOUT_MS = 12000;
 // gray rectangle.
 export function mapsSupportedInThisBuild(): boolean {
   if (Platform.OS !== "android") return true;
-  if (Constants.executionEnvironment === Constants.ExecutionEnvironment.StoreClient) return true;
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return true;
   const googleMaps = (
     Constants.expoConfig?.android as
       | { config?: { googleMaps?: { apiKey?: string } } }

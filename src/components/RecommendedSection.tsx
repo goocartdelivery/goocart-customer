@@ -9,6 +9,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { CartLineItem, RecommendationItem, RecCategory } from "@/types";
 import { Icon } from "@/components/Icon";
+import { productFallbackEmoji } from "@/utils/productVisuals";
 
 type Props = {
   category: RecCategory;
@@ -128,7 +129,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
         );
       }
     } else {
-      storeAdd(storeProductRef({ id: item.id, service: item.service ?? "", name: item.name, imageUrl: item.imageUrl, price: item.price }));
+      storeAdd(storeProductRef({ id: item.id, service: item.service ?? "", vendorId: item.vendorId, vendorName: item.vendorName, name: item.name, imageUrl: item.imageUrl, price: item.price }));
       trackBehavior({ type: "ADD_TO_CART", category: item.category, refType: "product", refId: item.id });
     }
   }, [isFood, item, toCartLine, foodAddItem, foodRestaurantName, foodReplace, storeAdd]);
@@ -148,7 +149,7 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
         );
       }
     } else {
-      storeAdd(storeProductRef({ id: item.id, service: item.service ?? "", name: item.name, imageUrl: item.imageUrl, price: item.price }));
+      storeAdd(storeProductRef({ id: item.id, service: item.service ?? "", vendorId: item.vendorId, vendorName: item.vendorName, name: item.name, imageUrl: item.imageUrl, price: item.price }));
     }
   }, [isFood, item, toCartLine, foodAddItem, foodRestaurantName, foodReplace, storeAdd]);
 
@@ -163,12 +164,20 @@ function RecommendationCard({ item }: { item: RecommendationItem }) {
   }, [isFood, item, foodItems, storeItems, foodUpdateQty, storeUpdateQty]);
 
   const qty = isFood ? foodQty : storeQty;
-  const accent = item.category === "food" ? colors.primary : item.category === "grocery" || item.category === "vegetables" ? colors.success : colors.dark;
+  const accent = item.category === "food"
+    ? colors.primary
+    : item.category === "grocery"
+      ? "#16A34A"
+      : item.category === "vegetables"
+        ? "#15803D"
+        : item.category === "mart"
+          ? "#8535F6"
+          : colors.dark;
 
   return (
     <View style={styles.card}>
       <View>
-        <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} style={styles.cardImage} contentFit="cover" />
+        <RemoteImage uri={item.imageUrl} fallbackLabel={item.name} fallbackEmoji={productFallbackEmoji(item.name, item.category)} style={styles.cardImage} contentFit="cover" />
         {item.discountPercent > 0 ? (
           <View style={styles.discountPill}>
             <Text style={styles.discountText}>{item.discountPercent}% OFF</Text>

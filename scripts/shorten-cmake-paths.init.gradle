@@ -1,0 +1,53 @@
+def goocartObjectPathMax = System.getenv("GOOCART_CMAKE_OBJECT_PATH_MAX")
+def goocartShortModulesRoot = System.getenv("GOOCART_CMAKE_SHORT_NODE_MODULES_ROOT")
+def goocartSkipMetroBundle = System.getenv("GOOCART_SKIP_METRO_BUNDLE") == "1"
+if (goocartObjectPathMax != null && goocartObjectPathMax ==~ /\d+/) {
+  def objectPathMax = Integer.parseInt(goocartObjectPathMax)
+  gradle.projectsEvaluated {
+    def appProject = gradle.rootProject.findProject(":app")
+    if (appProject != null) {
+      if (goocartSkipMetroBundle) {
+        def bundleTask = appProject.tasks.findByName("createBundleReleaseJsAndAssets")
+        if (bundleTask == null) {
+          throw new GradleException("Could not find the React Native release bundle task.")
+        }
+        // Keep the task in Gradle's graph so its output provider resolves for
+        // resource packaging, but reuse the production bundle created earlier.
+        bundleTask.onlyIf("Reuse the verified production bundle for this test build") { false }
+      }
+      def autolinkTask = appProject.tasks.findByName("generateAutolinkingNewArchitectureFiles")
+      if (autolinkTask == null) {
+        throw new GradleException("Could not find React Native's autolinking CMake generation task.")
+      }
+      autolinkTask.outputs.upToDateWhen { false }
+
+      autolinkTask.doLast {
+        def cmakeFile = new File(appProject.buildDir, "generated/autolinking/src/main/jni/Android-autolinking.cmake")
+        if (!cmakeFile.isFile()) {
+          throw new GradleException("Generated autolinking CMake file is missing: ${cmakeFile}")
+        }
+
+        def original = cmakeFile.getText("UTF-8")
+        def marker = "cmake_minimum_required(VERSION 3.13)"
+        if (!original.contains(marker)) {
+          throw new GradleException("Could not find the CMake version marker in ${cmakeFile}.")
+        }
+        def setting = "set(CMAKE_OBJECT_PATH_MAX ${objectPathMax})"
+        def updated = original.replace(marker, marker + "\n" + setting)
+        if (goocartShortModulesRoot != null && !goocartShortModulesRoot.trim().isEmpty()) {
+          def shortModulesRoot = goocartShortModulesRoot.trim().replace('\\', '/').replaceAll('/+$', '')
+          def beforePathRewrite = updated
+          def moduleRootPattern = java.util.regex.Pattern.compile('(?i)[A-Z]:/[^\"]*/node_modules')
+          def matcher = moduleRootPattern.matcher(updated)
+          updated = matcher.replaceAll(java.util.regex.Matcher.quoteReplacement(shortModulesRoot))
+          if (updated == beforePathRewrite) {
+            throw new GradleException("Could not shorten generated node_modules paths in ${cmakeFile}.")
+          }
+        }
+
+        cmakeFile.setText(updated, "UTF-8")
+        println("Applied React Native CMake Windows path settings")
+      }
+    }
+  }
+}

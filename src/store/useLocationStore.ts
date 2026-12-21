@@ -1,10 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { locationService, type LocationUnavailableReason } from "@/services/LocationService";
-import { readToken } from "@/services/SessionStorage";
-import type { Address } from "@/types";
+import { readLegacyUser, readToken } from "@/services/SessionStorage";
+import { getAuthToken } from "@/services/apiClient";
+import type { Address, CustomerUser } from "@/types";
 import { MAX_ADDRESSES, useAddressStore } from "@/store/useAddressStore";
-import { useAuthStore } from "@/store/useAuthStore";
+import { formatReadableAddress, getReadableLocationName } from "@/utils/locationAddress";
 
 const LEGACY_KEY = "goocart.location.v1";
 const STORAGE_KEY = "goocart.location.v2";
@@ -69,7 +70,7 @@ function newId(): string {
 }
 
 function isLoggedIn(): boolean {
-  return Boolean(useAuthStore.getState().token);
+  return Boolean(getAuthToken());
 }
 
 /** Guest-only disk write. Logged-in users never touch location AsyncStorage. */
@@ -159,28 +160,29 @@ function sanitizeSaved(saved: SavedLocation[]): SavedLocation[] {
 function normalizeIncoming(location: SelectedLocation): SelectedLocation {
   let label = location.label?.trim() || "Other";
   if (norm(label) === "current location") label = "Other";
-  let address = location.address?.trim() || "";
-  if (norm(address) === "current location") address = "";
+  const rawAddress = location.address?.trim() || "";
+  const addressParts = norm(rawAddress) === "current location" ? [] : [rawAddress];
   const city = location.city?.trim() && norm(location.city) !== "current location" ? location.city.trim() : (location.village || location.town || "");
-  if (!address) {
-    address =
-      [location.street, location.village, location.town, location.suburb, city, location.district, location.county, location.region || location.state, location.pincode, location.country]
-        .map((p) => p?.trim())
-        .filter(Boolean)
-        .join(", ") ||
-      (location.latitude != null && location.longitude != null
-        ? `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`
-        : "Saved place");
-  }
+  const fallback = formatReadableAddress(
+    [city, location.region || location.state, location.pincode, location.country],
+    getReadableLocationName(label, "", city),
+  );
+  const address = formatReadableAddress(
+    [...addressParts, location.street, location.village, location.town, location.suburb, city, location.district, location.county, location.region || location.state, location.pincode, location.country],
+    fallback || "Address details unavailable",
+  );
   return { ...location, label, address, city: city || location.city };
 }
 
 function addressToSaved(a: Address): SavedLocation {
-  const line = [a.line1, a.street, a.landmark, a.city, a.state, a.pincode].map((p) => p?.trim()).filter(Boolean).join(", ");
+  const line = formatReadableAddress(
+    [a.line1, a.street, a.landmark, a.city, a.state, a.pincode],
+    formatReadableAddress([a.city, a.state, a.pincode], "Address details unavailable"),
+  );
   return {
     id: a.id,
     label: a.label || "Other",
-    address: line || `${a.latitude.toFixed(5)}, ${a.longitude.toFixed(5)}`,
+    address: line,
     city: a.city || "",
     region: a.state || "",
     latitude: a.latitude,
@@ -192,13 +194,13 @@ function addressToSaved(a: Address): SavedLocation {
   };
 }
 
-function locationToAddressPayload(loc: SelectedLocation): Omit<Address, "id"> & { isDefault?: boolean } {
-  const user = useAuthStore.getState().user;
-  const house =
-    loc.street?.trim() ||
-    loc.suburb?.trim() ||
-    loc.address.split(",")[0]?.trim() ||
-    loc.label;
+async function locationToAddressPayload(loc: SelectedLocation): Promise<Omit<Address, "id"> & { isDefault?: boolean }> {
+  const user = await readLegacyUser<CustomerUser>();
+  const readableAddress = formatReadableAddress([loc.address]);
+  const addressHead = readableAddress.split(",").map((part) => part.trim()).find((part) => part && !/^address details unavailable$/i.test(part));
+  const house = [loc.street, loc.suburb, addressHead, getReadableLocationName(loc.label, loc.address, loc.city)]
+    .map((part) => part?.trim())
+    .find((part) => Boolean(part) && norm(part) !== "other") || "Selected location";
   return {
     label: loc.label.trim().slice(0, 40) || "Other",
     line1: house,
@@ -277,7 +279,7 @@ export const useLocationStore = create<LocationState>((set, get) => ({
 
       // Prefer persisted auth token so parallel root hydrate is correct even
       // before useAuthStore.token is set.
-      const token = (await readToken()) || useAuthStore.getState().token;
+      const token = (await readToken()) || getAuthToken();
       if (token) {
         await clearLocationDisk();
         set({
@@ -406,12 +408,20 @@ export const useLocationStore = create<LocationState>((set, get) => ({
           status: "detected",
           statusReason: null,
           selected: {
-            label: "Other",
+            label: resolution.location.label || "Other",
             address: resolution.location.address,
             city: resolution.location.city,
             region: resolution.location.region,
             latitude: resolution.location.latitude,
             longitude: resolution.location.longitude,
+            street: resolution.location.street,
+            pincode: resolution.location.pincode,
+            suburb: resolution.location.suburb,
+            village: resolution.location.village,
+            town: resolution.location.town,
+            district: resolution.location.district,
+            county: resolution.location.county,
+            country: resolution.location.country,
           },
         });
         return true;
@@ -458,13 +468,13 @@ export const useLocationStore = create<LocationState>((set, get) => ({
         try {
           if (existing) {
             await addrStore.updateAddress(existing.id, {
-              ...locationToAddressPayload(incoming),
+              ...await locationToAddressPayload(incoming),
               isDefault: true,
             });
           } else if (addrStore.addresses.length >= MAX_SAVED_LOCATIONS) {
             return { ok: false, reason: "limit" };
           } else {
-            await addrStore.addAddress(locationToAddressPayload(incoming));
+            await addrStore.addAddress(await locationToAddressPayload(incoming));
           }
           applyFromAddressStore(set);
           return { ok: true };

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { Icon } from "@/components/Icon";
 import { RideMapPreview } from "@/components/RideMapPreview";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { BookingSuccessModal } from "@/components/BookingSuccessModal";
 import { EmptyState } from "@/components/EmptyState";
 import { RemoteImage } from "@/components/RemoteImage";
 import { serviceMeta } from "@/constants/services";
@@ -20,7 +21,7 @@ import { colors, radius, spacing, typography } from "@/theme";
 const API_KEY:Record<ServiceType,string>={FOOD:"FOOD",GROCERY:"GROCERY",VEGETABLES:"VEGETABLES",MART:"MART",MEDICINE:"MEDICINE",MEAT:"MEAT",BIKE_TAXI:"BIKE_TAXI",PARCEL:"PARCEL"};
 
 export default function ServiceScreen(){
-  const {type}=useLocalSearchParams<{type:ServiceType}>();
+  const {type,couponCode:couponCodeParam}=useLocalSearchParams<{type:ServiceType;couponCode?:string|string[]}>();
   const service=(type||"GROCERY") as ServiceType;
   const meta=serviceMeta(service);
   const user=useAuthStore((s)=>s.user);
@@ -37,19 +38,24 @@ export default function ServiceScreen(){
   const storeBill = useStoreCartBill();
   const openProduct = useProductDetailStore((s) => s.open);
   const [packageType,setPackageType]=useState("Small package");
+  const [couponCode,setCouponCode]=useState(typeof couponCodeParam==="string"?couponCodeParam:"");
   const [preview,setPreview]=useState<FarePreview|null>(null);
   const [previewFor,setPreviewFor]=useState<string|null>(null);
   const [checkingFare,setCheckingFare]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [couponCode,setCouponCode]=useState("");
-  const [appliedCoupon,setAppliedCoupon]=useState("");
+  const [bookingConfirmation,setBookingConfirmation]=useState<{reference:string;total:number}|null>(null);
   const [activeJob,setActiveJob]=useState<ServiceOrder|null>(null);
   const [checkingActiveJob,setCheckingActiveJob]=useState(true);
   const fareRequestSeq=useRef(0);
   const isJob=service==="BIKE_TAXI"||service==="PARCEL";
-  const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}|${appliedCoupon}`;
-  const previewIsCurrent=preview!==null&&previewFor===tripKey;
+  const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
+  const previewKey=`${tripKey}|${couponCode.trim().toUpperCase()}`;
+  const previewIsCurrent=preview!==null&&previewFor===previewKey;
+
+  useEffect(()=>{
+    setCouponCode(typeof couponCodeParam==="string"?couponCodeParam:"");
+  },[couponCodeParam]);
 
   useEffect(()=>{
     if(!isJob||!user||!token){setActiveJob(null);setCheckingActiveJob(false);setError("");return;}
@@ -77,15 +83,15 @@ export default function ServiceScreen(){
   useEffect(()=>{
     if(!isJob)return;
     if(!pickup||!drop){setPreview(null);setPreviewFor(null);return;}
-    if(previewFor===tripKey)return;
+    if(previewFor===previewKey)return;
     setPreview(null);setError("");
     const seq=++fareRequestSeq.current;
     setCheckingFare(true);
     void(async()=>{
       try{
-        const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,appliedCoupon||undefined);
+        const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,couponCode);
         if(fareRequestSeq.current!==seq)return;
-        setPreview(result);setPreviewFor(tripKey);
+        setPreview(result);setPreviewFor(previewKey);
       }catch(e){
         if(fareRequestSeq.current!==seq)return;
         setPreview(null);setPreviewFor(null);
@@ -94,7 +100,7 @@ export default function ServiceScreen(){
         if(fareRequestSeq.current===seq)setCheckingFare(false);
       }
     })();
-  },[isJob,pickup,drop,tripKey,previewFor,service,appliedCoupon]);
+  },[isJob,pickup,drop,tripKey,previewKey,previewFor,service,couponCode]);
 
   const storeCount = storeItems.reduce((sum, i) => sum + i.quantity, 0);
   const qtyFor = (id: string) => storeItems.filter((i) => i.productId === id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
@@ -117,34 +123,14 @@ export default function ServiceScreen(){
     const seq=++fareRequestSeq.current;
     setCheckingFare(true);setError("");
     try{
-      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,appliedCoupon||undefined);
+      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,couponCode);
       if(fareRequestSeq.current!==seq)return;
-      setPreview(result);setPreviewFor(tripKey);
+      setPreview(result);setPreviewFor(previewKey);
     }catch(e){
       if(fareRequestSeq.current!==seq)return;
       setPreview(null);setPreviewFor(null);setError(e instanceof Error?e.message:"Could not calculate a fare for these locations");
     }
     finally{if(fareRequestSeq.current===seq)setCheckingFare(false);}
-  };
-  const applyRideCoupon=async()=>{
-    if(!pickup||!drop){setError("Set both a pickup and drop location.");return;}
-    const code=couponCode.trim().toUpperCase();
-    if(!code){setAppliedCoupon("");setPreview(null);setPreviewFor(null);return;}
-    const seq=++fareRequestSeq.current;
-    setCheckingFare(true);setError("");
-    try{
-      const result=await serviceOrderService.farePreview(API_KEY[service],pickup.address,drop.address,pickup,drop,code);
-      if(fareRequestSeq.current!==seq)return;
-      setAppliedCoupon(code);
-      setPreview(result);
-      setPreviewFor(`${pickup.latitude},${pickup.longitude}|${drop.latitude},${drop.longitude}|${code}`);
-    }catch(e){
-      if(fareRequestSeq.current!==seq)return;
-      setAppliedCoupon("");
-      setError(e instanceof Error?e.message:"Could not apply this coupon");
-    }finally{
-      if(fareRequestSeq.current===seq)setCheckingFare(false);
-    }
   };
   const book=async()=>{
     if(!user){router.push({pathname:"/login",params:{returnTo:`/service/${service}`}});return;}
@@ -158,10 +144,10 @@ export default function ServiceScreen(){
         service:API_KEY[service],pickup:pickup!.address,drop:drop!.address,packageType,
         pickupLatitude:pickup!.latitude,pickupLongitude:pickup!.longitude,
         dropLatitude:drop!.latitude,dropLongitude:drop!.longitude,
-        ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
+        ...(couponCode.trim()?{couponCode:couponCode.trim().toUpperCase()}:{}),
       });
-      Alert.alert("Confirmed",`${order.reference} has been created for ₹${order.total}.`,[{text:"View activity",onPress:()=>router.replace("/(tabs)/activity")}]);
-      setPreview(null);setPreviewFor(null);setAppliedCoupon("");setCouponCode("");
+      setBookingConfirmation({reference:order.reference,total:order.total});
+      setPreview(null);setPreviewFor(null);
     }catch(e){setError(e instanceof Error?e.message:"Could not place this request");}
     finally{setBusy(false);}
   };
@@ -173,18 +159,16 @@ export default function ServiceScreen(){
       <Text style={styles.routeCaption}>PICKUP & DROP-OFF</Text>
       <LocationRow label="Pickup" value={pickup} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"pickup"}});}}/>
       <LocationRow label="Drop" value={drop} onPress={()=>{setPreview(null);router.push({pathname:"/location-picker",params:{field:"drop"}});}}/>
+      {couponCode.trim()?<View style={styles.couponPill}><Icon name="offer" size={16} color={colors.primary}/><Text style={styles.couponText}>Offer {couponCode.trim().toUpperCase()} will be checked with your fare</Text><Pressable onPress={()=>{setCouponCode("");setPreview(null);setPreviewFor(null);}} accessibilityRole="button" accessibilityLabel="Remove offer"><Text style={styles.couponRemove}>Remove</Text></Pressable></View>:null}
       {pickup&&drop?<RideMapPreview pickup={pickup} drop={drop} height={165}/>:null}
       {service==="PARCEL"?<Field label="Package type" value={packageType} onChangeText={setPackageType} placeholder="e.g. Small package, Documents"/>:null}
-      <Field label="Coupon code (optional)" value={couponCode} onChangeText={(v)=>{setCouponCode(v.toUpperCase());if(appliedCoupon){setAppliedCoupon("");setPreview(null);setPreviewFor(null);}}} placeholder="e.g. FIRST9" autoCapitalize="characters"/>
-      {couponCode.trim()?<PrimaryButton label={checkingFare?"Checking…":appliedCoupon?"Coupon applied":"Apply coupon"} variant="outline" onPress={()=>void applyRideCoupon()} disabled={checkingFare||!pickup||!drop}/>:null}
       {activeJob?<View style={styles.activeNotice}><Icon name="time" size={18} color={colors.warning}/><View style={{flex:1,gap:2}}><Text style={styles.activeTitle}>You have an active {activeJob.service.toLowerCase()}</Text><Text style={styles.cardSubtitle}>Complete it before booking another.</Text></View><Text onPress={()=>router.push({pathname:"/(tabs)/activity",params:{tab:activeJob.service.toLowerCase().includes("parcel")?"PARCELS":"RIDES"}})} style={styles.activeAction}>VIEW</Text></View>:null}
       {error?<View style={styles.errorBox}><Icon name="alert" size={16} color={colors.error}/><Text style={styles.error}>{error}</Text></View>:null}
       {previewIsCurrent&&preview&&!activeJob?<View style={styles.quote}>
         <View>
           <Text style={styles.quoteDistance}>{preview.distanceKm} km route</Text>
           <Text style={styles.quoteBreakdown}>₹{preview.baseFare} base · ₹{preview.perKm}/km · ₹{preview.platformFee} fee</Text>
-          {preview.coupon?.applied?<Text style={styles.promoLabel}>{preview.coupon.label}</Text>:null}
-          {!preview.coupon?.applied&&preview.firstRidePromo?.applied&&preview.firstRidePromo.label?<Text style={styles.promoLabel}>{preview.firstRidePromo.label}</Text>:null}
+          {preview.coupon?.applied?<Text style={styles.couponApplied}>{preview.coupon.label} · saved ₹{preview.coupon.discount}</Text>:null}
         </View>
         <Text style={styles.quoteTotal}>₹{preview.total}</Text>
       </View>:<Text style={typography.caption}>Check the fare before booking — distance is calculated from your addresses.</Text>}
@@ -195,7 +179,7 @@ export default function ServiceScreen(){
           {product.prescriptionRequired ? <Text style={styles.rxTag}>Rx • PRESCRIPTION REQUIRED</Text> : null}
           <Text style={typography.caption}>{product.vendorName} • {product.description||product.eta}</Text>
           <Text style={[styles.price, product.stock <= 0 && styles.soldOut]}>{product.mrp ? <Text style={styles.mrpStrike}>₹{product.mrp}{product.unit?` • ${product.unit}`:""}  </Text> : null}₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""} • {product.stock <= 0 ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : `${product.stock} in stock`}</Text></View><View style={styles.stepper}>{qtyFor(product.id)>0?<Pressable onPress={()=>change(product.id,-1)} accessibilityLabel={`Decrease ${product.name}`}><Text style={styles.step}>−</Text></Pressable>:null}<Text style={typography.bodyStrong}>{qtyFor(product.id)}</Text><Pressable disabled={product.stock<=qtyFor(product.id)} onPress={()=>change(product.id,1)} accessibilityLabel={`Add ${product.name}`}><Text style={[styles.step,product.stock<=qtyFor(product.id)&&styles.soldOut]}>+</Text></Pressable></View></View>)}<View style={styles.checkout}><View><Text style={typography.caption}>{storeCount} item{storeCount===1?"":"s"} in Store Cart</Text><Text style={typography.h3}>₹{storeBill.total}</Text></View><PrimaryButton label={busy?"Placing…":user?"Proceed to Checkout":"Sign in"} onPress={()=>void book()} disabled={busy||storeCount===0}/></View></>}
-  </ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  </ScrollView></KeyboardAvoidingView><BookingSuccessModal visible={bookingConfirmation!==null} title={service==="PARCEL"?"Parcel booked":"Ride booked"} reference={bookingConfirmation?.reference??""} amount={bookingConfirmation?.total??0} onClose={()=>setBookingConfirmation(null)} onViewActivity={()=>router.replace("/(tabs)/activity")}/></SafeAreaView>;
 }
 
 function Field({label,...props}:{label:string}&React.ComponentProps<typeof TextInput>){return <View style={styles.field}><Text style={typography.captionStrong}>{label}</Text><TextInput style={styles.input} placeholderTextColor={colors.muted} {...props}/></View>}
@@ -242,8 +226,11 @@ const styles=StyleSheet.create({
   quote:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",backgroundColor:colors.successMuted,borderWidth:1,borderColor:"#BBE5C7",borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},
   quoteDistance:{...typography.captionStrong,color:colors.success},
   quoteBreakdown:{...typography.caption,color:colors.muted,marginTop:4},
-  promoLabel:{...typography.captionStrong,color:colors.primary,marginTop:6},
   quoteTotal:{fontSize:26,fontWeight:"900",color:colors.text},
+  couponPill:{minHeight:42,flexDirection:"row",alignItems:"center",gap:spacing.sm,paddingHorizontal:spacing.md,borderRadius:radius.md,backgroundColor:colors.primaryMuted},
+  couponText:{...typography.captionStrong,color:colors.text,flex:1},
+  couponRemove:{...typography.captionStrong,color:colors.primary},
+  couponApplied:{...typography.captionStrong,color:colors.success,marginTop:4},
   activeNotice:{flexDirection:"row",alignItems:"center",gap:spacing.sm,padding:spacing.md,borderRadius:radius.md,borderWidth:1,borderColor:colors.warningMuted,backgroundColor:"#FFFBEB"},
   activeTitle:{...typography.captionStrong,color:colors.text},
   activeAction:{...typography.captionStrong,fontSize:10,color:colors.primary},

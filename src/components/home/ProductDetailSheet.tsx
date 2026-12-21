@@ -77,7 +77,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
   const toggleFavorite = useServiceHomeStore((s) => s.toggleFavorite);
 
   const [selectedVariantId, setSelectedVariantId] = useState(product.variants?.[0]?.key ?? "");
-  useEffect(() => setSelectedVariantId(product.variants?.[0]?.key ?? ""), [product.id]);
+  useEffect(() => setSelectedVariantId(product.variants?.[0]?.key ?? ""), [product.id, product.variants]);
   const selectedVariant = product.variants?.find((variant) => variant.key === selectedVariantId) ?? product.variants?.[0];
   const unitPrice = selectedVariant?.price ?? product.price;
   const variantId = selectedVariant?.key;
@@ -177,7 +177,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
           {product.prescriptionRequired ? (
             <View style={styles.rxBlock}>
               <Text style={styles.rxTitle}>Rx · Prescription required</Text>
-              <Text style={styles.rxCopy}>This medicine is sold against a valid prescription. You'll confirm this at checkout.</Text>
+              <Text style={styles.rxCopy}>This medicine requires a valid prescription, confirmed at checkout.</Text>
             </View>
           ) : null}
 

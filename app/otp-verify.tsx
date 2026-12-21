@@ -34,7 +34,7 @@ export default function OtpVerifyScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(60);
-  const refs = useRef<Array<TextInput | null>>([]);
+  const refs = useRef<(TextInput | null)[]>([]);
 
   const code = digits.join("");
   const isComplete = code.length === OTP_LENGTH;
@@ -182,6 +182,11 @@ export default function OtpVerifyScreen() {
                   onBlur={() => setFocusedIndex((current) => (current === index ? -1 : current))}
                   keyboardType="number-pad"
                   maxLength={6}
+                  // Let Android SMS Autofill and iOS one-time-code suggestions
+                  // offer the code in the first box. handleDigit accepts the
+                  // full six digits when the OS inserts them at once.
+                  autoComplete={index === 0 ? "sms-otp" : "off"}
+                  textContentType={index === 0 ? "oneTimeCode" : "none"}
                   selectTextOnFocus
                   placeholder=""
                 />

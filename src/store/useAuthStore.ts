@@ -13,7 +13,9 @@ import { clearLegacyUser, clearToken, migrateLegacyToken, readLegacyUser, readTo
 import { firebaseSignOut } from "@/services/firebaseAuth";
 import {
   clearPendingMsg91Otp,
+  confirmMsg91Otp,
   getPendingMsg91AccessToken,
+  getPendingMsg91Phone,
   normalizeMsg91Phone,
   retryMsg91Otp,
   sendMsg91Otp,
@@ -82,23 +84,37 @@ export const useAuthStore = create<AuthState>((set) => ({
     await persist(data, set);
   },
 
-  requestOtp: async (identifier) => {
+  requestOtp: async (identifier, _purpose) => {
     try {
+      const normalized = normalizeMsg91Phone(identifier);
+      if (getPendingMsg91Phone() === normalized) {
+        try {
+          await retryMsg91Otp();
+          return { delivered: true, message: "Verification code resent via SMS" };
+        } catch {
+          // If the provider request is stale, request a fresh OTP below.
+        }
+      }
       const result = await sendMsg91Otp(identifier);
-      return { delivered: result.delivered, message: result.message };
+      return {
+        delivered: result.delivered,
+        message: result.message,
+        invisibleVerified: Boolean(result.invisibleVerified),
+      };
     } catch (e: any) {
       if (e instanceof ApiError) throw new Error(e.message);
       throw e;
     }
   },
 
-  verifyOtp: async (identifier, _purpose, code, name) => {
-    const phone = normalizeMsg91Phone(identifier);
+  verifyOtp: async (_identifier, _purpose, code, name) => {
     let data: TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string };
     try {
-      data = await apiPost<TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string }>(
-        "/api/v1/auth/msg91/verify",
-        { phone, otp: code.trim(), app: "customer", ...(name && name.trim().length >= 2 ? { name: name.trim() } : {}) },
+      const { accessToken } = await confirmMsg91Otp(code);
+      data = await apiPostWithToken<TokenResponse & { newUser?: boolean; phone?: string; accessToken?: string }>(
+        "/api/v1/auth/msg91",
+        accessToken,
+        { app: "customer", ...(name && name.trim().length >= 2 ? { name: name.trim() } : {}) },
       );
     } catch (err: any) {
       if (err instanceof ApiError) throw new Error(err.message || "That code is incorrect or has expired.");
@@ -108,7 +124,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (data.newUser) {
       setPendingMsg91AccessToken(data.accessToken || null);
       const err = new Error("NEW_USER") as Error & { phone?: string };
-      err.phone = data.phone || phone;
+      err.phone = data.phone || _identifier;
       throw err;
     }
 
@@ -197,15 +213,6 @@ async function clearGuestLocationThenSync(): Promise<void> {
     await useLocationStore.getState().syncWithServer();
   } catch {
     // Location sync is best-effort; home can still prompt for a place.
-  }
-}
-
-async function syncLocationsFromServer(): Promise<void> {
-  try {
-    const { useLocationStore } = await import("@/store/useLocationStore");
-    await useLocationStore.getState().syncWithServer();
-  } catch {
-    // Location sync is best-effort; home can still use cached pins.
   }
 }
 

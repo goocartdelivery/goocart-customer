@@ -1,5 +1,3 @@
-const baseConfig = require("./app.json");
-
 // A missing or placeholder Maps key must never be baked into a build: on
 // Android, react-native-maps renders against the key in the manifest, and a
 // fake string produces the blank/gray map this app shipped with before. The
@@ -20,8 +18,8 @@ function firstRealKey(...names) {
   return null;
 }
 
-module.exports = () => {
-  const expo = JSON.parse(JSON.stringify(baseConfig.expo));
+module.exports = ({ config }) => {
+  const expo = { ...config };
 
   const androidMapsKey = firstRealKey(
     "GOOCART_ANDROID_GOOGLE_MAPS_API_KEY",
@@ -64,5 +62,5 @@ module.exports = () => {
   }
   expo.plugins = plugins;
 
-  return { expo };
+  return expo;
 };

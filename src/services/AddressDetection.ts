@@ -48,7 +48,7 @@ const REASON_MESSAGES: Record<DetectionErrorReason, string> = {
   "permanently-denied": "Location access is blocked on this device. Enable it in Settings, then try again.",
   "services-disabled": "Turn on device location (GPS) to detect your address.",
   timeout: "Couldn't get a GPS fix in time. Try again outdoors or near a window.",
-  unavailable: "Couldn't detect your location. Please try again.",
+  unavailable: "Couldn't get an accurate location fix. Turn on precise location or move the pin on the map, then try again.",
   "geocode-failed": "Couldn't find an address at this location. Move a little and try again, or enter it manually.",
 };
 
@@ -116,15 +116,15 @@ export type FillableAddressFields = {
   landmark?: string;
 };
 
-// Fill-only merge: a detected location fills fields the user hasn't typed
-// yet and never clobbers a manual edit, and a failed detection (outcome.ok
-// false) leaves the caller's existing form entirely untouched.
-export function mergeDetectedFields(current: FillableAddressFields, detected: FillableAddressFields): FillableAddressFields {
+// These fields are derived from the newly chosen coordinates. Clear values
+// missing from the latest reverse-geocode result so details from an old pin
+// (especially its postal code) are not accidentally kept for a new address.
+export function mergeDetectedFields(detected: FillableAddressFields): FillableAddressFields {
   return {
-    street: current.street || detected.street,
-    city: current.city || detected.city,
-    state: current.state || detected.state,
-    pincode: current.pincode || detected.pincode,
-    landmark: current.landmark || detected.landmark,
+    street: detected.street,
+    city: detected.city,
+    state: detected.state,
+    pincode: detected.pincode,
+    landmark: detected.landmark ?? "",
   };
 }

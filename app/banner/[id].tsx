@@ -9,14 +9,14 @@ import { SkeletonBlock } from "@/components/SkeletonBlock";
 import { Icon } from "@/components/Icon";
 import { fetchBannerOffer } from "@/services/BannerService";
 import { mediaUrl } from "@/services/mediaUrl";
-import { BannerOfferDetail, BannerOfferProduct, CartLineItem } from "@/types";
+import { BannerOfferDetail, BannerOfferProduct, CartLineItem, ServiceType } from "@/types";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { cartLineId, useCartStore } from "@/store/useCartStore";
 import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
-import { ServiceType } from "@/types";
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { colors, radius, spacing, typography } from "@/theme";
+import { confirmAction } from "@/utils/confirm";
 
 function toServiceProduct(p: BannerOfferProduct): ServiceProduct {
   return {
@@ -76,6 +76,7 @@ export default function BannerOfferScreen() {
   const addStoreItem = useStoreCartStore((s) => s.addItem);
   const setStoreBannerId = useStoreCartStore((s) => s.setBannerId);
   const addStoreComboPack = useStoreCartStore((s) => s.addComboPack);
+  const clearStoreCart = useStoreCartStore((s) => s.clear);
   const storeItems = useStoreCartStore((s) => s.items);
   const updateStoreQty = useStoreCartStore((s) => s.updateQty);
 
@@ -105,13 +106,13 @@ export default function BannerOfferScreen() {
     if (data?.banner.dealType === "FIXED_PRICE" && Number(data.banner.dealValue) > 0) return Number(data.banner.dealValue);
     const copy = `${data?.banner.title ?? ""} ${data?.banner.subtitle ?? ""} ${data?.banner.dealLabel ?? ""}`;
     const match = copy.match(/(?:₹|rs\.?\s*)\s*(\d+(?:\.\d+)?)/i);
-    return match ? Number(match[1]) : 0;
+    return match ? Number(match[1]) : 199;
   }, [data]);
   const selectedComboProducts = useMemo(
     () => comboProducts.filter((p) => selectedComboIds.includes(p.id)),
     [comboProducts, selectedComboIds],
   );
-  const comboComplete = selectedComboIds.length === 15;
+  const comboComplete = selectedComboIds.length === 15 && new Set(selectedComboProducts.map((p) => p.vendorId).filter(Boolean)).size === 1;
   const selectedOption = (p: BannerOfferProduct) => p.variants?.find((v) => v.key === selectedVariantIds[p.id]) ?? p.variants?.[0];
   const storeRef = (p: BannerOfferProduct) => { const option = selectedOption(p); return storeProductRef({ ...p, price: option?.price ?? p.price, ...(option ? { variantId: option.key, variantName: option.name, unit: option.unit || option.name } : {}) }); };
 
@@ -215,13 +216,25 @@ export default function BannerOfferScreen() {
       showToast("This combo allows 15 varieties, one of each.");
       return;
     }
+    if (selectedComboProducts.some((selected) => selected.vendorId !== product.vendorId)) {
+      showToast("Choose all 15 vegetables from one store.");
+      return;
+    }
     setSelectedComboIds((current) => [...current, product.id]);
   };
 
   const addVegetableCombo = () => {
     if (!data || !comboComplete) return;
-    addStoreComboPack(selectedComboProducts.map(storeRef), data.banner.id, comboPrice, { maxItems: 15 });
-    showToast("15 vegetables added to your cart.");
+    const vendorId = selectedComboProducts[0]?.vendorId;
+    const commit = () => {
+      addStoreComboPack(selectedComboProducts.map(storeRef), data.banner.id, comboPrice);
+      showToast("15 vegetables added to your cart.");
+    };
+    if (storeItems.some((item) => item.vendorId && item.vendorId !== vendorId)) {
+      confirmAction("Different store", "Your cart contains items from another store. Would you like to replace your current cart?", () => { clearStoreCart(); commit(); }, "Replace Cart", "Keep Current Cart");
+      return;
+    }
+    commit();
   };
 
   /** Card tap opens a single-item view; Add button still adds to cart. */
