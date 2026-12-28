@@ -5,7 +5,8 @@ import { readLegacyUser, readToken } from "@/services/SessionStorage";
 import { getAuthToken } from "@/services/apiClient";
 import type { Address, CustomerUser } from "@/types";
 import { MAX_ADDRESSES, useAddressStore } from "@/store/useAddressStore";
-import { formatReadableAddress, getReadableLocationName } from "@/utils/locationAddress";
+import { formatReadableAddress, getReadableLocationName, isGenericLocationText } from "@/utils/locationAddress";
+import { GOOCART_MAIN_STORE_LOCATION } from "@/constants/serviceArea";
 
 const LEGACY_KEY = "goocart.location.v1";
 const STORAGE_KEY = "goocart.location.v2";
@@ -105,6 +106,11 @@ function norm(value: string | undefined | null): string {
   return (value ?? "").trim().toLowerCase();
 }
 
+function normalizeCoordinate(value: number | string | null | undefined, min: number, max: number): number | null {
+  const parsed = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  return Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : null;
+}
+
 /** Placeholder GPS rows that never got a real place name / address. */
 function isPlaceholderLocation(loc: SelectedLocation): boolean {
   const label = norm(loc.label);
@@ -136,7 +142,17 @@ function sanitizeSaved(saved: SavedLocation[]): SavedLocation[] {
   const seenCoords = new Set<string>();
   const seenLabels = new Set<string>();
 
-  for (const loc of named) {
+  // When an older generic pin and a real reverse-geocoded address share the
+  // same coordinates, keep the richer address instead of letting insertion
+  // order preserve the generic placeholder.
+  const detailScore = (loc: SavedLocation) =>
+    (loc.address?.split(",").filter(Boolean).length ?? 0)
+    + (loc.street ? 2 : 0)
+    + (loc.pincode ? 1 : 0)
+    + (loc.city ? 1 : 0);
+  const ordered = [...named].sort((a, b) => detailScore(b) - detailScore(a));
+
+  for (const loc of ordered) {
     const labelKey = norm(loc.label) || "other";
     const cKey = coordsKey(loc.latitude, loc.longitude);
 
@@ -160,18 +176,45 @@ function sanitizeSaved(saved: SavedLocation[]): SavedLocation[] {
 function normalizeIncoming(location: SelectedLocation): SelectedLocation {
   let label = location.label?.trim() || "Other";
   if (norm(label) === "current location") label = "Other";
+  if (isGenericLocationText(label)) label = "Pinned location";
   const rawAddress = location.address?.trim() || "";
-  const addressParts = norm(rawAddress) === "current location" ? [] : [rawAddress];
-  const city = location.city?.trim() && norm(location.city) !== "current location" ? location.city.trim() : (location.village || location.town || "");
+  const addressParts = !isGenericLocationText(rawAddress) && norm(rawAddress) !== "current location" ? [rawAddress] : [];
+  const parsedCity = location.city?.trim() && norm(location.city) !== "current location" && !isGenericLocationText(location.city)
+    ? location.city.trim()
+    : (location.village || location.town || "");
+  // Older builds persisted the serviceability message as the address and left
+  // the locality empty. Repair those rows on read so the same coordinates can
+  // still be used without showing or sending the status message as an address.
+  const city = parsedCity || (isGenericLocationText(rawAddress) ? "Jangareddygudem" : "");
   const fallback = formatReadableAddress(
     [city, location.region || location.state, location.pincode, location.country],
     getReadableLocationName(label, "", city),
   );
   const address = formatReadableAddress(
     [...addressParts, location.street, location.village, location.town, location.suburb, city, location.district, location.county, location.region || location.state, location.pincode, location.country],
-    fallback || "Address details unavailable",
+    fallback || "Pinned location",
   );
-  return { ...location, label, address, city: city || location.city };
+  // Server address payloads from older records may contain coordinates as
+  // strings. Keep them numeric so serviceability/catalog requests do not
+  // silently drop latitude and longitude.
+  let latitude = normalizeCoordinate(location.latitude, -90, 90);
+  let longitude = normalizeCoordinate(location.longitude, -180, 180);
+  let pincode = location.pincode?.trim() || "";
+
+  // Very early guest builds saved the broad city name as a delivery pin and
+  // dropped its coordinates. Recover that one known GooCart service-area pin
+  // using the authoritative main-store location instead of sending a catalog
+  // request with no coordinates (which the backend must reject).
+  const genericJangareddygudem =
+    !latitude && !longitude &&
+    [label, rawAddress, city].some((part) => norm(part).includes("jangareddygudem"));
+  if (genericJangareddygudem) {
+    latitude = GOOCART_MAIN_STORE_LOCATION.latitude;
+    longitude = GOOCART_MAIN_STORE_LOCATION.longitude;
+    if (!pincode) pincode = "534447";
+  }
+
+  return { ...location, label, address, city: city || location.city, latitude, longitude, pincode };
 }
 
 function addressToSaved(a: Address): SavedLocation {
@@ -179,8 +222,7 @@ function addressToSaved(a: Address): SavedLocation {
     [a.line1, a.street, a.landmark, a.city, a.state, a.pincode],
     formatReadableAddress([a.city, a.state, a.pincode], "Address details unavailable"),
   );
-  return {
-    id: a.id,
+  const normalized = normalizeIncoming({
     label: a.label || "Other",
     address: line,
     city: a.city || "",
@@ -191,6 +233,10 @@ function addressToSaved(a: Address): SavedLocation {
     state: a.state,
     pincode: a.pincode,
     suburb: a.landmark || undefined,
+  });
+  return {
+    id: a.id,
+    ...normalized,
   };
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
@@ -15,6 +15,7 @@ import { restaurantService } from "@/services/RestaurantService";
 import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { Restaurant, ServiceType } from "@/types";
 import { useLocationStore } from "@/store/useLocationStore";
+import { GooCartLoader } from "@/components/GooCartLoader";
 
 export default function CategoriesScreen() {
   const active = useActiveServiceStore((s) => s.active);
@@ -146,8 +147,7 @@ export default function CategoriesScreen() {
 
           {config.kind === "food" && foodCategoriesLoading ? (
             <View style={styles.loadingRow} accessibilityLiveRegion="polite">
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={typography.caption}>Refreshing live food categories…</Text>
+              <GooCartLoader compact label="Refreshing live categories…" />
             </View>
           ) : null}
 

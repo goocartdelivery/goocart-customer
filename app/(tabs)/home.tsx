@@ -19,9 +19,11 @@ import { GroceryHomeSections } from "@/components/home/GroceryHomeSections";
 import { MedicineHomeSections } from "@/components/home/MedicineHomeSections";
 import { SubCategoryProductSection } from "@/components/home/SubCategoryProductSection";
 import { FoodDishSection } from "@/components/home/FoodDishSection";
+import { FoodMenuFeed } from "@/components/home/FoodMenuFeed";
 import { RecentTripsSection } from "@/components/home/RecentTripsSection";
 import { RestaurantCard } from "@/components/RestaurantCard";
 import { HomeFeedSkeleton, RestaurantCardSkeleton } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { Icon } from "@/components/Icon";
 import { OutOfServiceAreaState } from "@/components/OutOfServiceAreaState";
 import { SectionHeader } from "@/components/SectionHeader";
@@ -99,9 +101,15 @@ function locationDisplay(location: { label: string; city: string; address: strin
 
   const title = getReadableLocationName(label, address, city);
   const readableAddress = formatReadableAddress([address], city || location.region?.trim() || "Address details unavailable");
+  // The house/flat number is often saved as both the label and the first
+  // address component. Avoid showing the same text twice in the header.
+  const addressParts = readableAddress.split(",").map((part) => part.trim()).filter(Boolean);
+  const addressWithoutTitle = addressParts[0]?.toLocaleLowerCase() === title.toLocaleLowerCase()
+    ? addressParts.slice(1).join(", ")
+    : readableAddress;
   const subtitle =
-    readableAddress && readableAddress.toLowerCase() !== title.toLowerCase()
-      ? readableAddress
+    addressWithoutTitle && addressWithoutTitle.toLowerCase() !== title.toLowerCase()
+      ? addressWithoutTitle
       : city && city.toLowerCase() !== title.toLowerCase()
         ? city
         : location.region?.trim() || "";
@@ -116,6 +124,7 @@ export default function HomeScreen() {
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
 
   const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
   const { title: locationTitle, subtitle: locationSubtitle } = locationDisplay(location);
   const outOfServiceArea = Boolean(
     location && isOutsideServiceArea({ latitude: location.latitude, longitude: location.longitude }),
@@ -128,7 +137,11 @@ export default function HomeScreen() {
   const [refreshTick, setRefreshTick] = useState(0);
   // Food feed skeleton until the first restaurant list resolves.
   const [foodFeedLoading, setFoodFeedLoading] = useState(true);
+  // The home tab opens on a single, cross-service catalogue. Individual
+  // service tabs still switch to their focused experiences below it.
+  const [allSelected, setAllSelected] = useState(true);
   const [publishedHomepage, setPublishedHomepage] = useState<PublishedHomepage | null>(null);
+  const productsState = useServiceHomeStore((s) => s.productsState[active] ?? "idle");
 
   useEffect(() => {
     let cancelled = false;
@@ -213,6 +226,13 @@ export default function HomeScreen() {
     : spacing.xxl + ACTIVE_ORDER_BAR_CLEARANCE;
 
   const showFoodSkeleton = config.kind === "food" && foodFeedLoading && !selectedCategory;
+  const homeDataLoading = !locationHydrated || (
+    config.kind === "food"
+      ? foodFeedLoading
+      : config.kind === "products"
+        ? productsState === "idle" || productsState === "loading"
+        : false
+  );
 
   return (
     // Top inset is applied on the colored header itself so the theme color
@@ -271,15 +291,24 @@ export default function HomeScreen() {
             When a subcategory (Biryani/Pizza/…) is selected, hide the global
             search + promo carousel — the category view already has its own
             "Search within …" bar. */}
-        <ServiceTabs />
+        <ServiceTabs
+          allSelected={allSelected}
+          onSelectAll={() => setAllSelected(true)}
+          onSelectService={() => setAllSelected(false)}
+        />
+        <Pressable accessibilityRole="button" onPress={() => router.push("/(tabs)/fresh365")} style={styles.fresh365Entry}>
+          <View style={styles.fresh365Badge}><Text style={styles.fresh365BadgeText}>365</Text></View>
+          <View style={styles.fresh365Copy}><Text style={styles.fresh365Title}>Fresh365 membership</Text><Text style={styles.fresh365Subtitle}>Daily fresh boxes · Gold and Platinum plans</Text></View>
+          <Text style={styles.fresh365Arrow}>›</Text>
+        </Pressable>
         {outOfServiceArea ? (
           <OutOfServiceAreaState />
         ) : (
           <>
-            {config.type !== "MART" ? (
+            {!allSelected && config.type !== "MART" ? (
               <ServiceSubcategoryStrip selectedCategory={selectedCategory} onSelectCategory={onSelectCategory} refreshTick={refreshTick} />
             ) : null}
-            {(config.kind === "food" || config.kind === "products") && !selectedCategory ? (
+            {!allSelected && (config.kind === "food" || config.kind === "products") && !selectedCategory ? (
               <View style={styles.searchWrap}>
                 <ServiceSearch />
               </View>
@@ -287,7 +316,14 @@ export default function HomeScreen() {
 
             {/* FadeSlide wraps banner + feed so it transitions on tab switch */}
             <FadeSlide trigger={active}>
-              {publishedHomepage && !selectedCategory ? (
+              {allSelected ? (
+                <AllHomeSections
+                  isFavorite={isFavorite}
+                  toggleFav={toggleFav}
+                  refreshTick={refreshTick}
+                  onLoadingChange={setFoodFeedLoading}
+                />
+              ) : publishedHomepage && !selectedCategory ? (
                 <>
                   <PublishedHomepageSections service={active} components={publishedHomepage.components} />
                   {config.kind === "job" ? <JobContent service={active} /> : null}
@@ -324,7 +360,61 @@ export default function HomeScreen() {
           </>
         )}
       </Animated.ScrollView>
+      {homeDataLoading ? (
+        <View pointerEvents="none" style={styles.homeLoaderOverlay}>
+          <GooCartLoader label="Loading your Goocart…" />
+        </View>
+      ) : null}
     </SafeAreaView>
+  );
+}
+
+/** Cross-service home catalogue shown by the new All category. Each shelf is
+ * backed by the same location-scoped stores used by the focused service tabs,
+ * so cards, stock and prices stay live instead of being duplicated demo data. */
+function AllHomeSections({
+  isFavorite,
+  toggleFav,
+  refreshTick,
+  onLoadingChange,
+}: {
+  isFavorite: (id: string) => boolean;
+  toggleFav: (id: string) => void;
+  refreshTick: number;
+  onLoadingChange?: (loading: boolean) => void;
+}) {
+  const shelf = (service: Parameters<typeof serviceConfig>[0], title: string, subtitle: string) => {
+    const config = serviceConfig(service);
+    return (
+      <View key={service} style={styles.section}>
+        <SectionHeader title={title} subtitle={subtitle} />
+        <ProductSection config={config} category={null} layout="horizontal" />
+      </View>
+    );
+  };
+
+  return (
+    <>
+      <HomeBannerCarousel allServices />
+      <View style={styles.allIntro}>
+        <Text style={styles.allIntroTitle}>Everything you need, nearby</Text>
+        <Text style={styles.allIntroCopy}>Fresh food, groceries, vegetables, mart essentials and medicines in one place.</Text>
+      </View>
+      <View style={styles.section}>
+        <SectionHeader title="Food recommendations" subtitle="Popular restaurants and dishes near you" />
+        <FoodContent
+          refreshTick={refreshTick}
+          isFavorite={isFavorite}
+          toggleFav={toggleFav}
+          selectedCategory={null}
+          onLoadingChange={onLoadingChange}
+        />
+      </View>
+      {shelf("GROCERY", "Grocery picks", "Daily essentials delivered quickly")}
+      {shelf("VEGETABLES", "Fresh vegetables", "Picked for your delivery area")}
+      {shelf("MART", "Mart essentials", "Useful things for every room")}
+      {shelf("MEDICINE", "Health and wellness", "Everyday care from nearby pharmacies")}
+    </>
   );
 }
 
@@ -346,8 +436,10 @@ function FoodContent({
   onLoadingChange?: (loading: boolean) => void;
 }) {
   const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
   const config = serviceConfig("FOOD");
   const [vegOnly, setVegOnly] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<"all" | "fast" | "topRated" | "offers">("all");
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
   const [restaurantsError, setRestaurantsError] = useState<string | null>(null);
@@ -356,13 +448,27 @@ function FoodContent({
   // Restaurant cards always come from the live catalog API. If the request
   // fails or no restaurants are open, show that state instead of demo data.
   useEffect(() => {
+    // The root hydrates the location store asynchronously. Do not send an
+    // initial catalog request with a null location, which only produces a
+    // misleading LOCATION_REQUIRED error while the saved pin is loading.
+    if (!locationHydrated) return;
+
     let cancelled = false;
     setRestaurantsLoading(true);
+    if (!location) {
+      setRestaurants([]);
+      setRestaurantsError(null);
+      setRestaurantsLoading(false);
+      onLoadingChange?.(false);
+      return () => {
+        cancelled = true;
+      };
+    }
     // Full-page skeleton only on the first load — pull-to-refresh keeps the
     // existing feed visible behind RefreshControl.
     if (!hasLoadedOnce.current) onLoadingChange?.(true);
     restaurantService
-      .listRestaurants({ latitude: location?.latitude, longitude: location?.longitude })
+      .listRestaurants({ latitude: location?.latitude, longitude: location?.longitude, noCache: refreshTick > 0 })
       .then((list) => {
         if (cancelled) return;
         const open = normalizeRestaurantData(list.filter((r) => r.isOpen));
@@ -385,7 +491,7 @@ function FoodContent({
     return () => {
       cancelled = true;
     };
-  }, [refreshTick, onLoadingChange, location?.latitude, location?.longitude]);
+  }, [refreshTick, onLoadingChange, locationHydrated, location, location?.latitude, location?.longitude]);
 
   // Live restaurants are restricted to the selected food subcategory. A null
   // selection means "All Food" (no subcategory filter).
@@ -395,13 +501,16 @@ function FoodContent({
   );
 
   // The Veg toggle filters the live restaurant list.
-  const visible = useMemo(
-    () => (vegOnly ? byCategory.filter((r) => r.vegOnly) : byCategory),
-    [byCategory, vegOnly],
-  );
+  const visible = useMemo(() => {
+    const vegetarian = vegOnly ? byCategory.filter((r) => r.vegOnly) : byCategory;
+    if (quickFilter === "fast") return vegetarian.filter((r) => r.deliveryTimeMax <= 30);
+    if (quickFilter === "topRated") return vegetarian.filter((r) => r.rating >= 4);
+    if (quickFilter === "offers") return vegetarian.filter((r) => r.offers.length > 0);
+    return vegetarian;
+  }, [byCategory, quickFilter, vegOnly]);
   const fastDelivery = useMemo(
-    () => [...byCategory].sort((a, b) => a.deliveryTimeMin - b.deliveryTimeMin).slice(0, 6),
-    [byCategory],
+    () => [...visible].sort((a, b) => a.deliveryTimeMin - b.deliveryTimeMin).slice(0, 6),
+    [visible],
   );
 
   // A selected subcategory (Biryani/Pizza/…) swaps the content area below the
@@ -416,6 +525,30 @@ function FoodContent({
 
   return (
     <>
+      <View style={styles.section}>
+        <View style={styles.foodQuickFilters}>
+          <Text style={styles.foodQuickFiltersTitle}>Quick filters</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.foodQuickFiltersRow}>
+            {[
+              ["all", "All"],
+              ["fast", "Under 30 min"],
+              ["topRated", "Top rated"],
+              ["offers", "Offers"],
+            ].map(([value, label]) => (
+              <Pressable
+                key={value}
+                onPress={() => setQuickFilter(value as "all" | "fast" | "topRated" | "offers")}
+                accessibilityRole="button"
+                accessibilityState={{ selected: quickFilter === value }}
+                style={[styles.foodFilterChip, quickFilter === value && { borderColor: config.theme.primary, backgroundColor: config.theme.primaryMuted }]}
+              >
+                <Text style={[styles.foodFilterChipText, quickFilter === value && { color: config.theme.primary }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+
       <View style={styles.section}>
         <RecommendedSection category="food" />
       </View>
@@ -478,10 +611,9 @@ function FoodContent({
         </View>
       ) : null}
 
-      <View style={styles.section}>
-        <SectionHeader title="Offers for you" subtitle="Live discounts & coupons" />
-        <OffersSection />
-      </View>
+      <FoodMenuFeed restaurants={visible} />
+
+      <OffersSection vegOnly={vegOnly} />
 
     </>
   );
@@ -499,10 +631,13 @@ function ProductContent({
   selectedCategory: HomeCategory | null;
 }) {
   const products = useServiceProducts(config.type);
+  const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
 
   useEffect(() => {
+    if (!locationHydrated || !location) return;
     void useServiceHomeStore.getState().loadProducts(config.type, refreshTick > 0);
-  }, [refreshTick, config.type]);
+  }, [refreshTick, config.type, locationHydrated, location, location?.latitude, location?.longitude, location?.pincode]);
 
   // A selected subcategory (Fruits/Dairy/…/Cleaning) swaps the content area
   // below the strip to that subcategory's real, server-scoped product grid.
@@ -533,14 +668,11 @@ function ProductContent({
       ) : null}
 
       <View style={styles.section}>
-        <SectionHeader title={`Fresh ${config.tabLabel} picks`} subtitle="Pay at checkout \u2022 Live pricing" />
+        <SectionHeader title={config.type === "VEGETABLES" ? "Fresh vegetable picks" : `${config.tabLabel} picks`} />
         <ProductSection config={config} category={null} />
       </View>
 
-      <View style={styles.section}>
-        <SectionHeader title="Offers for you" subtitle="Live discounts & coupons" />
-        <OffersSection />
-      </View>
+      <OffersSection />
 
       <View style={styles.section}>
         <SectionHeader title={`Top ${config.tabLabel} brands`} />
@@ -595,7 +727,25 @@ function FadeSlide({ trigger, children }: { trigger: string; children: React.Rea
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  homeLoaderOverlay: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(246,243,240,0.94)",
+  },
   scroll: { paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.sm },
+  fresh365Entry: { marginHorizontal: spacing.lg, marginTop: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: "#E5F5EB", borderWidth: 1, borderColor: "#A8DAB8", flexDirection: "row", alignItems: "center", gap: spacing.md },
+  fresh365Badge: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#12633A", alignItems: "center", justifyContent: "center" },
+  fresh365BadgeText: { color: "#D8F5DF", fontWeight: "800", fontSize: 14 },
+  fresh365Copy: { flex: 1, gap: 2 },
+  fresh365Title: { ...typography.bodyStrong, color: "#12633A" },
+  fresh365Subtitle: { ...typography.caption, color: colors.muted },
+  fresh365Arrow: { color: "#12633A", fontSize: 28 },
 
   // -------- Header --------
   header: {
@@ -703,9 +853,26 @@ const styles = StyleSheet.create({
   offlineText: { marginHorizontal: spacing.lg, color: colors.muted, fontSize: 13 },
 
   // -------- Sections --------
-  section: { gap: spacing.sm, marginTop: spacing.sm },
-  popularSection: { gap: spacing.sm, paddingTop: spacing.md },
-  hScroll: { gap: 12, paddingHorizontal: spacing.lg },
+  section: { gap: spacing.sm, marginTop: spacing.sm, width: "100%" },
+  allIntro: {
+    marginHorizontal: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.xs,
+  },
+  allIntroTitle: { ...typography.h3, color: colors.text },
+  allIntroCopy: { ...typography.caption, color: colors.muted },
+  popularSection: { gap: spacing.sm, paddingTop: spacing.md, width: "100%" },
+  hScroll: { gap: spacing.md, paddingHorizontal: spacing.lg, alignItems: "flex-start" },
+  foodQuickFilters: { gap: spacing.sm, paddingHorizontal: spacing.lg },
+  foodQuickFiltersTitle: { ...typography.h3, fontSize: 16 },
+  foodQuickFiltersRow: { gap: spacing.sm, paddingRight: spacing.lg },
+  foodFilterChip: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  foodFilterChipText: { ...typography.captionStrong, color: colors.text },
   offlineCard: {
     backgroundColor: colors.white,
     borderWidth: 1,

@@ -11,6 +11,11 @@ export type PlaceSuggestion = { label: string; placeId?: string; latitude?: numb
 // instance for moderate, user-triggered lookups in development and release.
 const PHOTON_URL = process.env.EXPO_PUBLIC_PHOTON_URL?.trim().replace(/\/$/, "") || "https://photon.komoot.io";
 const PHOTON_REVERSE_URL = PHOTON_URL;
+// Nominatim is used as a street-level fallback. Photon often resolves a pin
+// to the town but omits the actual road, which leaves the picker showing only
+// a generic "Pinned location" label. No key is required for this read-only
+// reverse lookup.
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const DEVICE_GEOCODE_TIMEOUT_MS = 5_000;
 
 function validIndianPincode(value: string | null | undefined): string {
@@ -182,6 +187,56 @@ async function reverseWithPhoton(latitude: number, longitude: number): Promise<R
   }
 }
 
+/** Resolve the road/house number that Photon or the device geocoder may omit. */
+async function reverseWithNominatim(latitude: number, longitude: number): Promise<ReverseGeocodeDetailedResult | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const params = new URLSearchParams({
+      format: "jsonv2",
+      lat: String(latitude),
+      lon: String(longitude),
+      zoom: "18",
+      addressdetails: "1",
+      "accept-language": "en",
+    });
+    const response = await fetch(`${NOMINATIM_REVERSE_URL}?${params.toString()}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      display_name?: string;
+      address?: Record<string, string | undefined>;
+    };
+    const address = data.address ?? {};
+    const street = [address.house_number, address.road].filter(Boolean).join(" ").trim();
+    const city = address.city || address.town || address.village || address.municipality || address.suburb || "";
+    const name = address.amenity || address.shop || address.building || address.house_name || "";
+    const state = address.state || address.state_district || "";
+    const pincode = validIndianPincode(address.postcode);
+    const country = address.country || "";
+    if (!street && !city && !state && !pincode && !name) return null;
+    return {
+      street,
+      name,
+      city,
+      state,
+      pincode,
+      suburb: address.suburb || address.neighbourhood || "",
+      village: address.village || "",
+      town: address.town || "",
+      district: address.county || address.state_district || "",
+      county: address.county || "",
+      country,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Return structured address parts and enrich native results with OSM locality
 // data so villages, districts and postal codes are not discarded.
 // Null means the geocoder had no row for these coordinates (a different
@@ -250,29 +305,34 @@ export async function reverseGeocodeDetailedOsm(latitude: number, longitude: num
   // Run the independent providers together. The old fallback called
   // reverseGeocodeDetailed(), which queried Photon a second time; its timeout
   // then expired before a valid native geocoder result could be returned.
-  const [photon, device] = await Promise.all([
+  const [photon, device, nominatim] = await Promise.all([
     reverseWithPhoton(latitude, longitude),
     reverseWithDevice(latitude, longitude),
+    // Run the street-level fallback in parallel so it cannot add another
+    // network timeout to the picker.
+    reverseWithNominatim(latitude, longitude),
   ]);
-  if (!photon && !device) return null;
+  // Nominatim is deliberately queried as a third provider for map picks: it
+  // returns road and house-number data at zoom 18, even when Photon only
+  // returns Jangareddygudem. The provider is best-effort and never blocks a
+  // valid device/Photon result if it is unavailable.
+  if (!photon && !device && !nominatim) return null;
 
-  const place: ReverseGeocodeDetailedResult = photon && device
-    ? {
-        ...photon,
-        ...device,
-        street: device.street || photon.street,
-        name: device.name || photon.name || "",
-        village: photon.village || device.village || "",
-        town: photon.town || device.town || "",
-        city: photon.city || device.city || "",
-        suburb: photon.suburb || device.suburb || "",
-        district: photon.district || device.district || "",
-        county: photon.county || device.county || "",
-        state: photon.state || device.state || "",
-    pincode: agreedIndianPincode(device.pincode, photon.pincode),
-        country: photon.country || device.country || "",
-      }
-    : (photon || device)!;
+  const place: ReverseGeocodeDetailedResult = {
+    ...(photon || device || nominatim)!,
+    // Prefer the street-level OSM result, then the native result, then Photon.
+    street: nominatim?.street || device?.street || photon?.street || "",
+    name: device?.name || nominatim?.name || photon?.name || "",
+    village: nominatim?.village || photon?.village || device?.village || "",
+    town: nominatim?.town || photon?.town || device?.town || "",
+    city: nominatim?.city || photon?.city || device?.city || "",
+    suburb: nominatim?.suburb || photon?.suburb || device?.suburb || "",
+    district: nominatim?.district || photon?.district || device?.district || "",
+    county: nominatim?.county || photon?.county || device?.county || "",
+    state: nominatim?.state || photon?.state || device?.state || "",
+    pincode: agreedIndianPincode(device?.pincode, nominatim?.pincode || photon?.pincode),
+    country: nominatim?.country || photon?.country || device?.country || "",
+  };
   const label = place.name || place.street || place.village || place.town || place.suburb || place.city || place.district || place.county || place.state || "Selected location";
   const address = formatReadableAddress([
     place.name, place.street, place.village, place.town, place.suburb, place.city,

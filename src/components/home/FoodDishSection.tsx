@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/EmptyState";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { HomeCategory } from "@/constants/serviceHome";
 import { Dish, restaurantService } from "@/services/RestaurantService";
 import { colors, radius, spacing, typography } from "@/theme";
@@ -35,15 +35,61 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
     // Start from an empty list so a slow response never shows the previous
     // subcategory's dishes under the new heading.
     setDishes([]);
-    Promise.all([restaurantService.dishesByCategory(category.keywords), restaurantService.listRestaurants()])
-      .then(([rows, restaurants]) => {
-        if (cancelled) return;
-        // The dish catalog can contain orphaned menu rows. Only show dishes
-        // whose restaurant is currently registered and returned by the live
-        // restaurant catalog.
-        const registeredRestaurantIds = new Set(restaurants.map((restaurant) => restaurant.id));
+    const menuCategoryIds = new Set(category.menuCategoryIds ?? []);
+    const menuRestaurantIds = category.menuRestaurantIds ?? [];
+    const load = async () => {
+      // Dynamic categories retain the exact backend menu IDs and restaurant
+      // IDs. Read those menus directly so a category never depends on a text
+      // keyword accidentally matching a dish name.
+      if (menuCategoryIds.size > 0 && menuRestaurantIds.length > 0) {
+        const menuResults = await Promise.allSettled(
+          menuRestaurantIds.slice(0, 20).map((restaurantId) => restaurantService.getRestaurantWithMenu(restaurantId)),
+        );
+        if (menuResults.every((result) => result.status === "rejected")) {
+          throw menuResults.find((result) => result.status === "rejected")?.reason ?? new Error("Could not load menu");
+        }
+        const rows: Dish[] = [];
+        for (const result of menuResults) {
+          if (result.status !== "fulfilled" || !result.value) continue;
+          for (const item of result.value.items) {
+            if (!item.available || !menuCategoryIds.has(item.categoryId)) continue;
+            rows.push({
+              id: item.id,
+              restaurantId: item.restaurantId,
+              restaurantName: result.value.restaurant.name,
+              categoryId: item.categoryId,
+              name: item.name,
+              description: item.description,
+              imageUrl: item.imageUrl,
+              price: item.price,
+              discountPercent: 0,
+              veg: item.veg,
+              bestseller: Boolean(item.bestseller),
+              rating: item.rating ?? null,
+            });
+          }
+        }
+        if (!cancelled) setDishes(rows);
+        return;
+      }
+
+      const [dishResult, restaurantsResult] = await Promise.allSettled([
+        restaurantService.dishesByCategory(category.keywords),
+        restaurantService.listRestaurants(),
+      ]);
+      if (dishResult.status === "rejected") throw dishResult.reason;
+      const rows = dishResult.value;
+      // The dish catalog can contain orphaned menu rows. Filter them when
+      // the restaurant summary is available, but do not make a category
+      // unusable just because that secondary request timed out.
+      if (restaurantsResult.status === "fulfilled") {
+        const registeredRestaurantIds = new Set(restaurantsResult.value.map((restaurant) => restaurant.id));
         setDishes(rows.filter((dish) => registeredRestaurantIds.has(dish.restaurantId)));
-      })
+      } else {
+        setDishes(rows);
+      }
+    };
+    void load()
       .catch((e) => {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : "Could not load dishes");
@@ -54,7 +100,7 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [category.key, category.keywords, retryTick]);
+  }, [category.key, category.keywords, category.menuCategoryIds, category.menuRestaurantIds, retryTick]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -97,14 +143,14 @@ export function FoodDishSection({ category, accent, primaryMuted }: Props) {
 
       {error ? (
         <View style={styles.errorCard}>
-          <Text style={typography.bodyStrong}>Couldn\u2019t load {category.label.toLowerCase()} dishes</Text>
+          <Text style={typography.bodyStrong}>Couldn&apos;t load {category.label.toLowerCase()} dishes</Text>
           <Text style={styles.errorDetail}>{error}</Text>
           <Pressable onPress={() => setRetryTick((t) => t + 1)} accessibilityRole="button" accessibilityLabel="Retry loading dishes">
             <Text style={styles.retry}>Tap to retry</Text>
           </Pressable>
         </View>
       ) : loading ? (
-        <GridSkeleton cardWidth={cardWidth} />
+        <View style={styles.loader}><GooCartLoader compact label="Loading dishes…" /></View>
       ) : filtered.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -175,28 +221,13 @@ function DishCard({ dish, cardWidth, accent }: { dish: Dish; cardWidth: number; 
 
 function useCardWidth(): { cardWidth: number } {
   const { width } = useWindowDimensions();
-  return { cardWidth: Math.floor((Math.min(width, 1080) - spacing.lg * 2 - spacing.md) / 2) };
-}
-
-function GridSkeleton({ cardWidth }: { cardWidth: number }) {
-  return (
-    <View style={styles.grid}>
-      {Array.from({ length: 6 }).map((_, i) => (
-        <View key={i} style={{ width: cardWidth }}>
-          <SkeletonBlock width="100%" height={140} style={styles.skImage} />
-          <View style={{ padding: spacing.sm, gap: 6 }}>
-            <SkeletonBlock width="80%" height={12} />
-            <SkeletonBlock width="55%" height={10} />
-            <SkeletonBlock width="40%" height={12} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
+  const available = Math.min(width, 1080) - spacing.lg * 2 - spacing.md;
+  return { cardWidth: Math.max(150, Math.min(360, Math.floor(available / 2))) };
 }
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  loader: { alignItems: "center", paddingVertical: spacing.lg },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg },
   headIcon: { width: 46, height: 46, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
   headEmoji: { fontSize: 24 },
@@ -236,9 +267,11 @@ const styles = StyleSheet.create({
       ? ({ outlineStyle: "none", outlineWidth: 0, outlineColor: "transparent" } as Record<string, string | number>)
       : null),
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg, alignItems: "stretch" },
   card: {
-    flexGrow: 1,
+    flexGrow: 0,
+    flexShrink: 0,
+    minHeight: 300,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -265,12 +298,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   discountText: { color: colors.white, fontSize: 10, fontWeight: "800", letterSpacing: 0.2 },
-  cardBody: { padding: spacing.sm, gap: 2 },
+  cardBody: { padding: spacing.sm, gap: 2, minHeight: 112, justifyContent: "space-between" },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   cardName: { ...typography.bodyStrong, fontSize: 13, flexShrink: 1 },
   bestseller: { fontSize: 9.5, fontWeight: "800" },
   cardDesc: { ...typography.caption, color: colors.muted, fontSize: 10.5 },
-  cardPriceRow: { flexDirection: "row", alignItems: "baseline", gap: 6, marginTop: 4 },
+  cardPriceRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4, minHeight: 24 },
   cardPrice: { fontSize: 16, fontWeight: "900" },
   cardMrp: { ...typography.caption, color: colors.muted, textDecorationLine: "line-through", fontSize: 11 },
   ratingRow: { flexDirection: "row", alignItems: "baseline", gap: 2, marginLeft: "auto" },

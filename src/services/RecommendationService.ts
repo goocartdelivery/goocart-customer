@@ -1,4 +1,5 @@
-import { apiGet, apiPost } from "@/services/apiClient";
+import { apiPost } from "@/services/apiClient";
+import { apiGetForService } from "@/services/ServiceabilityService";
 import { RecommendationsResponse, RecCategory, ServiceType } from "@/types";
 
 // Maps the frontend ServiceType to the canonical lowercase category used by
@@ -13,9 +14,17 @@ export function serviceToRecCategory(service: ServiceType | string): RecCategory
   return "food";
 }
 
+function recCategoryToService(category: RecCategory): ServiceType {
+  if (category === "grocery") return "GROCERY";
+  if (category === "vegetables") return "VEGETABLES";
+  if (category === "mart") return "MART";
+  if (category === "meat") return "MEAT";
+  return "FOOD";
+}
+
 /** Fetches the personalised "Recommended for You" list for a category. */
 export async function fetchRecommendations(category: RecCategory, limit = 12): Promise<RecommendationsResponse> {
-  return apiGet<RecommendationsResponse>("/api/v1/customer/recommendations", { category, limit });
+  return apiGetForService<RecommendationsResponse>(recCategoryToService(category), "/api/v1/customer/recommendations", { category, limit });
 }
 
 /**

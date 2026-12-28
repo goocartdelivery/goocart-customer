@@ -8,7 +8,7 @@ import { useFavoritesStore } from "@/store/useFavoritesStore";
 import { colors, radius, spacing } from "@/theme";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/EmptyState";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { CustomizeSheet } from "@/components/CustomizeSheet";
 import { RestaurantHeader } from "@/components/restaurant/RestaurantHeader";
 import { RestaurantInfo } from "@/components/restaurant/RestaurantInfo";
@@ -242,13 +242,8 @@ export default function RestaurantScreen() {
   if (restaurant === undefined) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={{ padding: spacing.xl, gap: spacing.md, paddingTop: spacing.xxxl }}>
-          <SkeletonBlock width="100%" height={220} />
-          <SkeletonBlock width="60%" height={20} />
-          <SkeletonBlock width="40%" height={14} />
-          <SkeletonBlock width="100%" height={34} />
-          <SkeletonBlock width="100%" height={70} />
-          <SkeletonBlock width="100%" height={70} />
+        <View style={{ padding: spacing.xl, paddingTop: spacing.xxxl, alignItems: "center" }}>
+          <GooCartLoader compact label="Loading restaurant menu…" />
         </View>
       </SafeAreaView>
     );

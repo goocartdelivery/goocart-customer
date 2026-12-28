@@ -8,6 +8,7 @@ import { useServiceHomeStore, useServiceProducts, useServiceProductCategories } 
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { productCategoriesFromProducts } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
+import { useLocationStore } from "@/store/useLocationStore";
 
 type Props = {
   selectedCategory: HomeCategory | null;
@@ -25,10 +26,13 @@ export function GroceryHomeSections({ selectedCategory: _selectedCategory }: Pro
   const state = useServiceHomeStore((s) => s.productsState[SERVICE] ?? "idle");
   const errorMessage = useServiceHomeStore((s) => s.productsError[SERVICE]);
   const loadProducts = useServiceHomeStore((s) => s.loadProducts);
+  const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
 
   useEffect(() => {
+    if (!locationHydrated || !location) return;
     void loadProducts(SERVICE);
-  }, [loadProducts]);
+  }, [loadProducts, locationHydrated, location, location?.latitude, location?.longitude, location?.pincode]);
 
   const loading = state === "idle" || state === "loading";
   const error = state === "error";
@@ -44,8 +48,10 @@ export function GroceryHomeSections({ selectedCategory: _selectedCategory }: Pro
     [categories, products],
   );
   const bestDeals = useMemo(() => {
-    const sorted = [...products].sort(byRatingDesc);
-    return sorted.slice(0, 10);
+    return products
+      .filter((product) => product.mrp && product.mrp > product.price && product.stock > 0)
+      .sort((a, b) => ((b.mrp ?? b.price) - b.price) - ((a.mrp ?? a.price) - a.price))
+      .slice(0, 10);
   }, [products]);
   const popularNearYou = useMemo(() => {
     const sorted = [...products].sort(byRatingDesc);
@@ -59,7 +65,7 @@ export function GroceryHomeSections({ selectedCategory: _selectedCategory }: Pro
   if (error) {
     return (
       <View style={styles.errorCard}>
-        <Text style={typography.bodyStrong}>Couldn\u2019t load grocery products</Text>
+        <Text style={typography.bodyStrong}>Couldn&apos;t load grocery products</Text>
         {errorMessage ? <Text style={styles.errorDetail}>{errorMessage}</Text> : null}
         <Pressable onPress={() => void loadProducts(SERVICE, true)} accessibilityRole="button">
           <Text style={styles.retry}>Tap to retry</Text>

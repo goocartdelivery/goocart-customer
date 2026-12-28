@@ -2,6 +2,8 @@ import { apiGet, apiGetWithHeaders, apiPostWithHeaders } from "@/services/apiCli
 import { apiGetForService, serviceBranchHeaders } from "@/services/ServiceabilityService";
 import { isServiceCancelled, isServiceOngoing } from "@/orders/orderStatus";
 import { clearSavedRazorpayProof, getSavedRazorpayProof, openRazorpayCheckout, saveRazorpayProof, type RazorpayCustomerPrefill, type RazorpayPaymentStart } from "@/services/RazorpayPaymentService";
+import { getCatalogCache, setCatalogCache } from "@/services/SmartStorageService";
+import { useLocationStore } from "@/store/useLocationStore";
 
 export type ServiceProduct = { id:string; service:string; vendorId:string; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; comboPrice?:number|null; mrp:number|null; unit:string|null; variants?: { key:string; name:string; unit?:string|null; price:number }[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
 export type ServiceProductCategory = { key:string; label:string; imageUrl:string|null };
@@ -14,10 +16,33 @@ export const ADMIN_CATALOG_ORDERING_ENABLED = process.env.EXPO_PUBLIC_ADMIN_CATA
 
 export const serviceOrderService = {
   async products(key:string, opts?: { category?: string }) {
-    return (await apiGetForService<{products:ServiceProduct[]}>(key, `/api/v1/customer/services/${key}/products`, { category: opts?.category })).products;
+    const location = useLocationStore.getState().selected;
+    const scope = `${key}|${location?.latitude ?? ""}|${location?.longitude ?? ""}|${location?.pincode ?? ""}`;
+    const cacheKey = `products:${key}:${opts?.category ?? "all"}`;
+    const cached = await getCatalogCache<ServiceProduct[]>(cacheKey, scope);
+    const request = apiGetForService<{products:ServiceProduct[]}>(key, `/api/v1/customer/services/${key}/products`, { category: opts?.category });
+    try {
+      const rows = (await request).products;
+      void setCatalogCache(cacheKey, "products", scope, rows);
+      return rows;
+    } catch (error) {
+      if (cached) return cached;
+      throw error;
+    }
   },
   async productCategories(key:string) {
-    return (await apiGetForService<{categories:ServiceProductCategory[]}>(key, `/api/v1/customer/services/${key}/categories`)).categories;
+    const location = useLocationStore.getState().selected;
+    const scope = `${key}|${location?.latitude ?? ""}|${location?.longitude ?? ""}|${location?.pincode ?? ""}`;
+    const cacheKey = `categories:${key}`;
+    const cached = await getCatalogCache<ServiceProductCategory[]>(cacheKey, scope);
+    try {
+      const rows = (await apiGetForService<{categories:ServiceProductCategory[]}>(key, `/api/v1/customer/services/${key}/categories`)).categories;
+      void setCatalogCache(cacheKey, "categories", scope, rows);
+      return rows;
+    } catch (error) {
+      if (cached) return cached;
+      throw error;
+    }
   },
   async catalogServiceShelves() {
     if (!ADMIN_CATALOG_ORDERING_ENABLED) return [];
@@ -63,11 +88,11 @@ export const serviceOrderService = {
     // make the app display an unpaid checkout as a completed order.
     if(isOnlinePayment && !savedProof && !response.paymentRequired){
       throw new Error(response.order
-        ? "The server returned an order without starting secure payment. No online order was confirmed. Please try again or contact support."
-        : "The server didn't start a Razorpay payment session. Please try again or contact support.");
+        ? "Secure payment could not be started, so no online order was confirmed. Please try again or contact support."
+        : "Secure Razorpay payment could not be started. Please try again or contact support.");
     }
     if(response.paymentRequired){
-      if(!isOnlinePayment) throw new Error("The server requested online payment for a cash-on-delivery order. Please try again.");
+      if(!isOnlinePayment) throw new Error("This order needs online payment instead of cash on delivery. Please try again.");
       if(!response.payment) throw new Error("Secure payment could not start. Please try again or contact support.");
       const method = paymentMethod as import("@/types").PaymentMethod;
       const proof = await openRazorpayCheckout(response.payment,method,"Goocart order",paymentPrefill);
@@ -75,9 +100,9 @@ export const serviceOrderService = {
       response = await apiPostWithHeaders<{order?:ServiceOrder;paymentRequired?:boolean;payment?:RazorpayPaymentStart}>("/api/v1/customer/service-orders",{...requestBody,...proof}, headers);
       if(response.paymentRequired) throw new Error("Razorpay returned you to payment instead of confirming the order. Please retry payment from checkout.");
     }
-    if(!response.order) throw new Error("The server did not confirm your order after payment.");
+    if(!response.order) throw new Error("Your order was not confirmed after payment.");
     if(isOnlinePayment && response.order.paymentStatus !== "PAID"){
-      throw new Error("Your order wasn't marked paid by the server. Please contact support before paying again.");
+      throw new Error("Your payment is still being verified. Please contact support before paying again.");
     }
     if(response.order.paymentMethod && response.order.paymentMethod !== paymentMethod){
       throw new Error("The confirmed order's payment method doesn't match your selection. Please contact support.");

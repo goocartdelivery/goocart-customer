@@ -1,7 +1,7 @@
 const { withDangerousMod } = require("expo/config-plugins");
 
 /**
- * Config plugin that validates the Google Maps API key at prebuild time.
+ * Config plugin for the optional Google Maps API key at prebuild time.
  *
  * This runs during `npx expo prebuild` (which EAS Build invokes inside the
  * cloud worker), NOT during app.config.js resolution. By this stage the EAS
@@ -36,26 +36,17 @@ module.exports = function withGoogleMapsValidation(config) {
   return withDangerousMod(config, [
     "android",
     (mod) => {
-      const isReleaseBuild =
-        process.env.EAS_BUILD === "true" ||
-        process.env.EAS_BUILD_LOCAL === "true";
-
       const androidMapsKey = firstRealKey(
         "GOOCART_ANDROID_GOOGLE_MAPS_API_KEY",
         "EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY",
       );
 
-      if (isReleaseBuild && !androidMapsKey) {
-        throw new Error(
-          "Android release build has no Google Maps API key. Google Maps " +
-            "cannot render on Android without one, so this build would ship " +
-            "a blank map.\n\n" +
-            "Set GOOCART_ANDROID_GOOGLE_MAPS_API_KEY to a real key " +
-            "restricted to package com.goocart.customers.\n" +
-            "  → EAS Dashboard > Project > Environment variables, or\n" +
-            "  → eas env:create --environment preview --name GOOCART_ANDROID_GOOGLE_MAPS_API_KEY\n\n" +
-            "Then rebuild.",
-        );
+      // Leaflet is the supported fallback and does not need a Google key.
+      // Release pipelines that explicitly select the native Google provider
+      // can opt into a hard failure instead of shipping a blank map.
+      const requireGoogleKey = /^(1|true|yes)$/i.test(process.env.GOOCART_REQUIRE_GOOGLE_MAPS_API_KEY || "");
+      if (requireGoogleKey && !androidMapsKey) {
+        throw new Error("GOOCART_REQUIRE_GOOGLE_MAPS_API_KEY is enabled, but no real Android Google Maps API key was provided.");
       }
 
       return mod;

@@ -10,14 +10,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { useCatalogStore } from "@/store/useCatalogStore";
 import { Banner, ServiceType } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
-import { mediaUrl } from "@/services/mediaUrl";
-import { serviceConfig } from "@/constants/serviceHome";
+import { RemoteImage } from "@/components/RemoteImage";
+import { fetchBanners } from "@/services/BannerService";
 
 const AUTO_MS = 4000;
 const SIDE = spacing.lg;
@@ -26,9 +25,10 @@ const SIDE = spacing.lg;
  * Admin-managed promo carousel — Blinkit/Swiggy-style inset rounded cards
  * with deal chips and page dots.
  */
-export function HomeBannerCarousel({ bannerIds, allowFallback = true }: { bannerIds?: string[]; allowFallback?: boolean } = {}) {
+export function HomeBannerCarousel({ bannerIds, allServices = false }: { bannerIds?: string[]; allServices?: boolean } = {}) {
   const { width: screenW } = useWindowDimensions();
   const cardW = screenW - SIDE * 2;
+  const cardGap = spacing.sm;
   const bannerHeight = Math.round(cardW * 0.48);
   const active = useActiveServiceStore((s) => s.active);
   const banners = useCatalogStore((s) => s.banners);
@@ -38,41 +38,71 @@ export function HomeBannerCarousel({ bannerIds, allowFallback = true }: { banner
   const scrollRef = useRef<ScrollView>(null);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [allBanners, setAllBanners] = useState<Banner[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setIndex(0);
-    void loadBanners(active).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
+    if (allServices) {
+      const services: ServiceType[] = ["FOOD", "GROCERY", "VEGETABLES", "MART", "MEDICINE", "MEAT"];
+      void Promise.allSettled(services.map((service) => fetchBanners(service))).then((results) => {
+        if (cancelled) return;
+        const seen = new Set<string>();
+        const merged: Banner[] = [];
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
+          for (const banner of result.value) {
+            if (seen.has(banner.id)) continue;
+            seen.add(banner.id);
+            merged.push(banner);
+          }
+        }
+        setAllBanners(merged);
+        setLoading(false);
+      });
+    } else {
+      void loadBanners(active).finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [active, loadBanners]);
+  }, [active, allServices, loadBanners]);
 
-  const loadedSlides = bannersService === active ? banners : [];
-  const slides = bannerIds ? loadedSlides.filter((banner) => bannerIds.includes(banner.id)) : loadedSlides;
+  const loadedSlides = allServices ? allBanners : bannersService === active ? banners : [];
+  // An empty admin ID list means “show the active banners for this service.”
+  // Treating [] as a filter previously hid every combo banner from a
+  // dynamically configured homepage section.
+  const configuredSlides = bannerIds && bannerIds.length > 0
+    ? loadedSlides.filter((banner) => bannerIds.includes(banner.id))
+    : loadedSlides;
+  // Homepage configurations can outlive a banner edit. If all configured IDs
+  // are stale, keep showing the active service banners instead of hiding the
+  // carousel completely.
+  const slides = configuredSlides.length > 0 || loadedSlides.length === 0 ? configuredSlides : loadedSlides;
+  const captionHeight = slides.some((banner) => banner.title || banner.subtitle || banner.dealLabel) ? 54 : 0;
 
   useEffect(() => {
     if (slides.length <= 1) return;
     const timer = setInterval(() => {
       setIndex((prev) => {
         const next = (prev + 1) % slides.length;
-        scrollRef.current?.scrollTo({ x: next * screenW, animated: true });
+        scrollRef.current?.scrollTo({ x: next * (cardW + cardGap), animated: true });
         return next;
       });
     }, AUTO_MS);
     return () => clearInterval(timer);
-  }, [slides.length, screenW]);
+  }, [slides.length, cardW, cardGap]);
 
   const onScrollEnd = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const x = e.nativeEvent.contentOffset.x;
-      const next = Math.round(x / Math.max(screenW, 1));
+      const next = Math.round(x / Math.max(cardW + cardGap, 1));
       setIndex(Math.max(0, Math.min(next, slides.length - 1)));
     },
-    [screenW, slides.length],
+    [cardW, cardGap, slides.length],
   );
 
   const onPress = (banner: Banner) => {
@@ -101,34 +131,6 @@ export function HomeBannerCarousel({ bannerIds, allowFallback = true }: { banner
     );
   }
 
-  // Keep Vegetables visibly merchandised even when Admin has not created a
-  // service-specific banner yet. Admin-managed slides still take priority.
-  if (allowFallback && slides.length === 0 && active === "VEGETABLES") {
-    const hero = serviceConfig(active).hero;
-    if (!hero.image) return null;
-    return (
-      <View style={styles.outer}>
-        <Pressable
-          style={[styles.card, styles.fallbackCard, { width: cardW, height: bannerHeight, marginHorizontal: SIDE }]}
-          onPress={() => router.push("/categories")}
-          accessibilityRole="button"
-          accessibilityLabel={`${hero.title} ${hero.ctaLabel}`}
-        >
-          <Image source={hero.image} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} />
-          <View style={styles.scrim} pointerEvents="none" />
-          <View style={styles.copy} pointerEvents="none">
-            <Text style={styles.dealChipText}>{hero.kicker}</Text>
-            <Text style={styles.title} numberOfLines={2}>{hero.title}</Text>
-            <Text style={styles.subtitle} numberOfLines={2}>{hero.subtitle}</Text>
-            <View style={styles.heroCta}>
-              <Text style={styles.heroCtaText}>{hero.ctaLabel}  ›</Text>
-            </View>
-          </View>
-        </Pressable>
-      </View>
-    );
-  }
-
   if (slides.length === 0) return null;
 
   return (
@@ -136,39 +138,38 @@ export function HomeBannerCarousel({ bannerIds, allowFallback = true }: { banner
       <ScrollView
         ref={scrollRef}
         horizontal
-        pagingEnabled
         showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: cardGap, paddingHorizontal: SIDE }}
         onMomentumScrollEnd={onScrollEnd}
+        snapToInterval={cardW + cardGap}
+        snapToAlignment="start"
         decelerationRate="fast"
-        style={{ height: bannerHeight }}
+        style={{ height: bannerHeight + captionHeight }}
       >
         {slides.map((banner) => (
-          <View key={banner.id} style={{ width: screenW, paddingHorizontal: SIDE }}>
+          <View key={banner.id} style={{ width: cardW }}>
             <Pressable
-              style={[styles.card, { width: cardW, height: bannerHeight }]}
+              style={[styles.card, { width: cardW, height: bannerHeight + captionHeight }]}
               onPress={() => onPress(banner)}
               accessibilityRole="button"
               accessibilityLabel={banner.title || "Promo banner"}
             >
-              <Image source={{ uri: mediaUrl(banner.imageUrl) }} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} />
-              <View style={styles.scrim} pointerEvents="none" />
-              {banner.dealLabel && banner.dealLabel !== "No extra discount" ? (
-                <View style={styles.dealChip} pointerEvents="none">
-                  <Text style={styles.dealChipText}>{banner.dealLabel}</Text>
-                </View>
-              ) : null}
-              {(banner.title || banner.subtitle) ? (
-                <View style={styles.copy} pointerEvents="none">
-                  {banner.title ? (
-                    <Text style={styles.title} numberOfLines={2}>
-                      {banner.title}
+              <View style={{ height: bannerHeight }}>
+                <RemoteImage uri={banner.imageUrl} fallbackLabel={banner.title || "Offer"} style={StyleSheet.absoluteFillObject} contentFit="cover" />
+              </View>
+              {captionHeight ? (
+                <View style={styles.bannerCaption} pointerEvents="none">
+                  <View style={styles.bannerCaptionCopy}>
+                    <Text style={styles.bannerCaptionTitle} numberOfLines={1}>
+                      {banner.title || banner.dealLabel || "Discover this offer"}
                     </Text>
-                  ) : null}
-                  {banner.subtitle ? (
-                    <Text style={styles.subtitle} numberOfLines={2}>
-                      {banner.subtitle}
-                    </Text>
-                  ) : null}
+                    {banner.subtitle || (banner.dealLabel && banner.dealLabel !== banner.title && banner.dealLabel !== "No extra discount") ? (
+                      <Text style={styles.bannerCaptionDetail} numberOfLines={1}>
+                        {banner.subtitle || banner.dealLabel}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {banner.linkType !== "NONE" ? <Text style={styles.bannerCaptionArrow}>›</Text> : null}
                 </View>
               ) : null}
             </Pressable>
@@ -219,15 +220,18 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.18)",
   },
-  dealChip: {
-    position: "absolute",
-    top: spacing.md,
-    left: spacing.md,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+  bannerCaption: {
+    height: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.white,
+    gap: spacing.sm,
   },
+  bannerCaptionCopy: { flex: 1, minWidth: 0 },
+  bannerCaptionTitle: { ...typography.bodyStrong, color: colors.text, fontSize: 13 },
+  bannerCaptionDetail: { ...typography.caption, color: colors.muted, fontSize: 11, marginTop: 2 },
+  bannerCaptionArrow: { color: colors.primary, fontSize: 25, lineHeight: 28, fontWeight: "700" },
   dealChipText: { color: colors.white, fontSize: 11, fontWeight: "800" },
   copy: {
     position: "absolute",

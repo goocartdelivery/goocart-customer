@@ -13,7 +13,7 @@ import {
   searchPlacesOsm,
 } from "@/services/PlacesService";
 import {
-  SERVICE_AREA_CENTER,
+  GOOCART_MAIN_STORE_LOCATION,
   SERVICE_AREA_RADIUS_KM,
   isInsideServiceArea,
 } from "@/constants/serviceArea";
@@ -50,7 +50,7 @@ type Props = {
 
 type NamePreset = "Home" | "Work" | "Other";
 
-const FALLBACK = SERVICE_AREA_CENTER;
+const FALLBACK = GOOCART_MAIN_STORE_LOCATION;
 const SETTLE_MS = 700;
 const SEARCH_DEBOUNCE_MS = 500;
 /** ~5m — only ignore tiny map jitter; closer pin changes still need a fresh address lookup. */
@@ -90,8 +90,11 @@ export function LeafletMapPicker({
   /** Ignore bridge moveend until this time — covers programmatic setView. */
   const ignoreMoveEndUntilRef = useRef(0);
 
-  const [html] = useState(() =>
-    buildLeafletHtml(initialLocation?.latitude ?? FALLBACK.latitude, initialLocation?.longitude ?? FALLBACK.longitude),
+  const storeLocation = GOOCART_MAIN_STORE_LOCATION;
+  const mapStart = initialLocation ?? storeLocation;
+  const html = useMemo(
+    () => buildLeafletHtml(mapStart.latitude, mapStart.longitude, storeLocation),
+    [mapStart.latitude, mapStart.longitude, storeLocation],
   );
   const [picked, setPicked] = useState<LeafletPickedLocation | null>(null);
   const [resolving, setResolving] = useState(true);
@@ -139,6 +142,7 @@ export function LeafletMapPicker({
     }
     centerRef.current = next;
     const insideServiceArea = isInsideServiceArea(next);
+    const isMainStorePin = sameCoords(next, GOOCART_MAIN_STORE_LOCATION);
     setError(insideServiceArea ? "" : OUTSIDE_AREA_MESSAGE);
     const geo = await reverseGeocodeDetailedOsm(latitude, longitude);
     if (!mountedRef.current || seq !== requestSeq.current) return;
@@ -149,8 +153,8 @@ export function LeafletMapPicker({
       ? {
           latitude,
           longitude,
-          label: geo.label,
-          address: geo.address,
+          label: isMainStorePin ? GOOCART_MAIN_STORE_LOCATION.name : geo.label,
+          address: isMainStorePin ? `${GOOCART_MAIN_STORE_LOCATION.name}, ${geo.address}` : geo.address,
           street: geo.street,
           city: geo.city || geo.town || geo.village || geo.suburb || geo.district || geo.county || "",
           region: geo.state,
@@ -168,14 +172,19 @@ export function LeafletMapPicker({
           longitude,
           // Keep exact coordinates in the secondary detail line below. They
           // are useful for dispatch, but should not masquerade as a place name.
-          label: "Selected place in Jangareddygudem service area",
-          address: "Selected place in Jangareddygudem service area",
+          // Never persist a service-area status message as an address. The
+          // coordinates remain authoritative for delivery. At the configured
+          // store pin, use the store name even if reverse geocoding is down.
+          label: isMainStorePin ? GOOCART_MAIN_STORE_LOCATION.name : "Pinned location",
+          address: isMainStorePin
+            ? `${GOOCART_MAIN_STORE_LOCATION.name}, Jangareddygudem, Andhra Pradesh, India`
+            : "Pinned location near Jangareddygudem",
           street: "",
-          city: "",
-          region: "",
-          state: "",
+          city: "Jangareddygudem",
+          region: "Andhra Pradesh",
+          state: "Andhra Pradesh",
           pincode: "",
-          country: "",
+          country: "India",
           suburb: "",
           village: "",
           town: "",

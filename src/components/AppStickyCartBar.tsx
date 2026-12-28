@@ -30,7 +30,7 @@ const HIDE_SUFFIXES = [
   "/address-picker",
 ];
 
-const TAB_SUFFIXES = ["/home", "/categories", "/activity", "/account", "/search", "/offers"];
+const TAB_SUFFIXES = ["/home", "/categories", "/activity", "/account", "/search", "/offers", "/fresh365"];
 
 function pathEndsWith(pathname: string | null | undefined, suffix: string) {
   if (!pathname) return false;

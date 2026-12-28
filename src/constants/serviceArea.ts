@@ -9,6 +9,13 @@ export const SERVICE_AREA_CENTER = {
   longitude: 81.295422,
 } as const;
 
+/** GooCart main store pin used as the default map center for new picks. */
+export const GOOCART_MAIN_STORE_LOCATION = {
+  latitude: 17.121336,
+  longitude: 81.288294,
+  name: "Goocart Main Store",
+} as const;
+
 /** Max radius from the bus stand where Goocart operates. */
 export const SERVICE_AREA_RADIUS_KM = 20;
 export const SERVICE_AREA_RADIUS_M = SERVICE_AREA_RADIUS_KM * 1000;

@@ -26,7 +26,13 @@ $projectGradleHome = if ([string]::IsNullOrWhiteSpace($env:GOOCART_GRADLE_USER_H
   $env:GOOCART_GRADLE_USER_HOME
 }
 $projectAndroidHome = Join-Path $repoRoot ".android-home"
+$projectCacheDir = if ([string]::IsNullOrWhiteSpace($env:GOOCART_GRADLE_PROJECT_CACHE_DIR)) {
+  Join-Path $repoRoot "android\.gradle"
+} else {
+  $env:GOOCART_GRADLE_PROJECT_CACHE_DIR
+}
 Write-Host "Gradle cache: $projectGradleHome"
+Write-Host "Gradle project cache: $projectCacheDir"
 
 # Android Studio bundles a JDK, but it does not always expose JAVA_HOME to
 # external PowerShell sessions. Prefer an already-installed Gradle JDK 17 and
@@ -289,6 +295,7 @@ foreach ($appConfig in $apps) {
   $gradleArgs = @(
     "--no-daemon",
     "--stacktrace",
+    "--project-cache-dir", $projectCacheDir,
     "-Duser.home=$projectAndroidHome",
     "-Dandroid.user.home=$projectAndroidHome",
     "-Pkotlin.compiler.execution.strategy=in-process"
@@ -302,6 +309,8 @@ foreach ($appConfig in $apps) {
   if ($SkipFirebaseForTesting) {
     $env:GOOCART_CMAKE_OBJECT_PATH_MAX = "240"
     $env:GOOCART_SKIP_METRO_BUNDLE = if ($SkipMetroBundleForTesting) { "1" } else { "0" }
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:GOOCART_CMAKE_OBJECT_PATH_MAX) -or -not [string]::IsNullOrWhiteSpace($env:GOOCART_CMAKE_SHORT_NODE_MODULES_ROOT)) {
     $shortPathInit = Join-Path $repoRoot "scripts\shorten-cmake-paths.init.gradle"
     if (-not (Test-Path -LiteralPath $shortPathInit)) {
       throw "CMake path-length init script is missing: $shortPathInit"

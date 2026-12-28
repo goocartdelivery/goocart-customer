@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { EmptyState } from "@/components/EmptyState";
 import { RemoteImage } from "@/components/RemoteImage";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { TrackingMap } from "@/components/TrackingMap";
 import { StatusStepper } from "@/orders/StatusStepper";
 import { CancelOrderSheet } from "@/orders/CancelOrderSheet";
@@ -19,6 +19,7 @@ import { Icon } from "@/components/Icon";
 import { useOrderStore } from "@/store/useOrderStore";
 
 export default function OrderTrackingScreen() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { order, riderPosition, notFound } = useLiveOrder(id);
   const cancelOrder = useOrderStore((s) => s.cancelOrder);
@@ -46,7 +47,7 @@ export default function OrderTrackingScreen() {
 
   if (notFound && !order) {
     return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ScreenHeader title="Track Order" />
         <EmptyState icon="alert" title="Tracking data unavailable" copy="We couldn't find this order to track." />
       </SafeAreaView>
@@ -55,13 +56,9 @@ export default function OrderTrackingScreen() {
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ScreenHeader title="Track Order" />
-        <View style={styles.loadingWrap}>
-          <SkeletonBlock width="70%" height={28} style={{ borderRadius: 8 }} />
-          <SkeletonBlock width="45%" height={14} style={{ marginTop: 8, borderRadius: 8 }} />
-          <SkeletonBlock width="100%" height={320} style={{ marginTop: 24, borderRadius: 14 }} />
-        </View>
+        <View style={styles.loadingWrap}><GooCartLoader compact label="Loading live tracking…" /></View>
       </SafeAreaView>
     );
   }
@@ -81,7 +78,7 @@ export default function OrderTrackingScreen() {
     : Math.max(1, order.estimatedDeliveryMinutes - minutesElapsed);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
+    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <ScreenHeader title={`Order #${order.orderNumber}`} />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -186,7 +183,7 @@ export default function OrderTrackingScreen() {
 
       {/* Quiet secondary actions for active orders */}
       {ongoing && (
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.sm) }]}>
           <Pressable accessibilityRole="button" onPress={() => setShowMore((v) => !v)} style={styles.moreBtn}>
             <Text style={styles.moreBtnText}>More actions</Text>
             <Icon name={showMore ? "close" : "chevronDown"} size={16} color={colors.muted} />
@@ -252,9 +249,9 @@ const styles = StyleSheet.create({
   actions: { gap: spacing.sm, marginTop: spacing.lg },
   linkRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: spacing.sm },
   linkText: { ...typography.captionStrong, color: colors.primary },
-  footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, padding: spacing.xl, paddingBottom: 28, gap: spacing.sm },
-  moreBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 4 },
-  moreBtnText: { ...typography.captionStrong, color: colors.muted },
+  footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, padding: spacing.xl, gap: spacing.sm },
+  moreBtn: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: spacing.sm, borderRadius: 10, backgroundColor: colors.background },
+  moreBtnText: { ...typography.bodyStrong, color: colors.text },
   moreList: { gap: spacing.xs },
   moreItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border },
   moreCancel: { ...typography.body, color: colors.error },

@@ -1,4 +1,5 @@
 import { ApiError, apiPost, apiGetWithHeaders, apiPostWithHeaders } from "@/services/apiClient";
+import { API_CATALOG_TIMEOUT_MS } from "@/config/environment";
 import { useLocationStore } from "@/store/useLocationStore";
 
 export type ServiceabilityLocation = {
@@ -106,7 +107,18 @@ export async function serviceBranchHeaders(service: string, location?: Serviceab
 }
 
 export async function apiGetForService<T>(service: string, path: string, params?: Record<string, string | number | boolean | undefined>, location?: ServiceabilityLocation | null): Promise<T> {
-  return withBranchRetry(service, location ?? currentAddress(), (headers) => apiGetWithHeaders<T>(path, params, headers));
+  const isFoodCatalogRead = service.trim().toUpperCase() === "FOOD" && path.startsWith("/api/v1/catalog/");
+  const isProductCatalogRead = /^\/api\/v1\/customer\/services\/[^/]+\/(products|categories)$/.test(path);
+  const isBannerCatalogRead = path === "/api/v1/catalog/banners" || path.startsWith("/api/v1/catalog/banners/");
+  const isCatalogRead = isFoodCatalogRead || isProductCatalogRead || isBannerCatalogRead;
+  const requestLocation = location ?? currentAddress();
+  // Keep explicitly supplied coordinates, but never let an optional
+  // `undefined` field from a caller erase the saved delivery address.
+  const requestParams = { ...(params ?? {}) };
+  if (requestParams.latitude === undefined) requestParams.latitude = requestLocation?.latitude ?? undefined;
+  if (requestParams.longitude === undefined) requestParams.longitude = requestLocation?.longitude ?? undefined;
+  if (requestParams.pincode === undefined) requestParams.pincode = requestLocation?.pincode ?? undefined;
+  return withBranchRetry(service, requestLocation, (headers) => apiGetWithHeaders<T>(path, requestParams, headers, isCatalogRead ? API_CATALOG_TIMEOUT_MS : undefined));
 }
 
 export async function apiPostForService<T>(service: string, path: string, body: unknown, location?: ServiceabilityLocation | null): Promise<T> {

@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { fetchVegetableComboOffers, VegetableComboOffer } from "@/services/ComboOfferService";
 import { colors, radius, spacing, typography } from "@/theme";
 
@@ -37,7 +38,7 @@ export default function VegetableCombosScreen() {
         </View>
 
         {loading ? (
-          [0, 1].map((key) => <View key={key} style={styles.skeleton} />)
+          <View style={styles.loader}><GooCartLoader compact label="Loading vegetable combos…" /></View>
         ) : error ? (
           <View style={styles.stateCard}>
             <Text style={styles.stateTitle}>Combos aren’t available right now</Text>
@@ -97,6 +98,7 @@ const styles = StyleSheet.create({
   offerSubtitle: { ...typography.caption, color: colors.muted },
   offerAction: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 2 },
   offerActionText: { ...typography.captionStrong, color: colors.primary },
+  loader: { alignItems: "center", paddingVertical: spacing.xl },
   skeleton: { height: 132, borderRadius: radius.lg, backgroundColor: "#F1F3F5" },
   stateCard: { alignItems: "center", borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, padding: spacing.xl, gap: spacing.sm },
   stateTitle: { ...typography.bodyStrong, color: colors.text, textAlign: "center" },

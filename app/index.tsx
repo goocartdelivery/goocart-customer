@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
+import { Animated, StyleSheet, View } from "react-native";
 import { Redirect } from "expo-router";
-import { Brand } from "@/components/Brand";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { LocationStatusBar } from "@/components/LocationStatusBar";
-import { colors, spacing, typography } from "@/theme";
+import { colors, spacing } from "@/theme";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useLocationStore } from "@/store/useLocationStore";
 
@@ -88,8 +88,7 @@ export default function Splash() {
   return (
     <View style={styles.container}>
       <Animated.View style={[styles.center, { opacity }]}>
-        <Brand size={48} />
-        <Text style={styles.tagline}>Everything around you.{"\n"}One Go.</Text>
+        <GooCartLoader />
 
         <View style={styles.statusWrap}>
           <LocationStatusBar />
@@ -102,6 +101,5 @@ export default function Splash() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" },
   center: { alignItems: "center", gap: spacing.lg },
-  tagline: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: spacing.sm },
   statusWrap: { width: "100%", maxWidth: 300 },
 });

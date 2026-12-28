@@ -39,10 +39,13 @@ export function markAuthReady() {
   resolveAuthReady();
 }
 
-async function request<T>(path: string, init: RequestInit & { params?: Record<string, string | number | boolean | undefined> } = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit & {
+  params?: Record<string, string | number | boolean | undefined>;
+  timeoutMs?: number;
+} = {}): Promise<T> {
   // A build with no backend URL fails here with an explanation rather than
   // producing a confusing network error on every screen.
-  if (apiConfigError) throw new ApiError("API_NOT_CONFIGURED", apiConfigError);
+  if (apiConfigError) throw new ApiError("API_NOT_CONFIGURED", "GooCart is not configured for this build. Please install the latest app version.");
 
   const url = new URL(`${API_URL}${path}`);
   if (init.params) {
@@ -54,7 +57,7 @@ async function request<T>(path: string, init: RequestInit & { params?: Record<st
   await authReady;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? API_TIMEOUT_MS);
   try {
     const response = await fetch(url.toString(), {
       ...init,
@@ -66,26 +69,34 @@ async function request<T>(path: string, init: RequestInit & { params?: Record<st
         ...init.headers,
       },
     });
+    const contentType = response.headers.get("content-type") ?? "";
+    if (response.status === 204) return undefined as T;
+    if (!contentType.toLowerCase().includes("application/json")) {
+      throw new ApiError("BAD_RESPONSE", response.ok ? "The server returned an unexpected response." : `The server returned an error (${response.status}).`, response.status);
+    }
     const json = (await response.json()) as ApiEnvelope<T>;
-    if (!json.success) throw new ApiError(json.error.code, json.error.message, response.status);
+    if (!response.ok || !json.success) {
+      const failure = json as { success: false; error?: { code?: string; message?: string } };
+      throw new ApiError(failure.error?.code ?? `HTTP_${response.status}`, failure.error?.message ?? "The request could not be completed.", response.status);
+    }
     return json.data;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       throw new ApiError("TIMEOUT", "The server took too long to respond. Check your connection and try again.");
     }
-    throw new ApiError("NETWORK_ERROR", `Couldn't reach Goocart at ${API_URL}. Make sure the backend is running and your phone is on the same Wi-Fi.`);
+    throw new ApiError("NETWORK_ERROR", "Couldn’t reach GooCart right now. Check your connection and try again.");
   } finally {
     clearTimeout(timeout);
   }
 }
 
-export function apiGet<T>(path: string, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
-  return request<T>(path, { method: "GET", params });
+export function apiGet<T>(path: string, params?: Record<string, string | number | boolean | undefined>, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { method: "GET", params, timeoutMs });
 }
 
-export function apiGetWithHeaders<T>(path: string, params: Record<string, string | number | boolean | undefined> | undefined, headers: Record<string, string>): Promise<T> {
-  return request<T>(path, { method: "GET", params, headers });
+export function apiGetWithHeaders<T>(path: string, params: Record<string, string | number | boolean | undefined> | undefined, headers: Record<string, string>, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { method: "GET", params, headers, timeoutMs });
 }
 
 export function apiPost<T>(path: string, body?: unknown): Promise<T> {

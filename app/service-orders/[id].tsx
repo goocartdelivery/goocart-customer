@@ -8,7 +8,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { Icon } from "@/components/Icon";
 import { RideMapPreview } from "@/components/RideMapPreview";
 import { RemoteImage } from "@/components/RemoteImage";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { StatusStepper } from "@/orders/StatusStepper";
 import { OrdersSectionTitle, Hairline, MoneyRow, MonogramTile } from "@/orders/OrderFragments";
 import { isServiceCancelled, isServiceOngoing, serviceBucket } from "@/orders/orderStatus";
@@ -83,11 +83,7 @@ export default function ServiceOrderTrackingScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <ScreenHeader title="Track order" onBack={() => router.back()} />
-        <View style={styles.loadingWrap}>
-          <SkeletonBlock width="60%" height={26} style={{ borderRadius: 8 }} />
-          <SkeletonBlock width="40%" height={14} style={{ marginTop: 8, borderRadius: 8 }} />
-          <SkeletonBlock width="100%" height={120} style={{ marginTop: 24, borderRadius: 12 }} />
-        </View>
+        <View style={styles.loadingWrap}><GooCartLoader compact label="Loading order details…" /></View>
       </SafeAreaView>
     );
   }

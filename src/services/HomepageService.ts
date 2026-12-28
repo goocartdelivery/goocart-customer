@@ -1,6 +1,8 @@
 import { apiGetForService } from "@/services/ServiceabilityService";
 import { ServiceType } from "@/types";
 import Constants from "expo-constants";
+import { getCatalogCache, setCatalogCache } from "@/services/SmartStorageService";
+import { useLocationStore } from "@/store/useLocationStore";
 
 export type HomepageComponentKind = "BANNERS" | "PRODUCTS" | "RESTAURANTS" | "INFO";
 
@@ -44,10 +46,21 @@ function isInWindow(component: HomepageComponent, now: number): boolean {
 
 export async function fetchPublishedHomepage(service: ServiceType): Promise<PublishedHomepage> {
   const key = service.toUpperCase();
-  const page = await apiGetForService<PublishedHomepage>(key, "/api/v1/homepage", {
+  const location = useLocationStore.getState().selected;
+  const scope = `${key}|${location?.latitude ?? ""}|${location?.longitude ?? ""}|${location?.pincode ?? ""}`;
+  const cacheKey = `homepage:${key}`;
+  const cached = await getCatalogCache<PublishedHomepage>(cacheKey, scope);
+  let page: PublishedHomepage;
+  try {
+    page = await apiGetForService<PublishedHomepage>(key, "/api/v1/homepage", {
     build: appBuildNumber(),
     service: key,
-  });
+    });
+    void setCatalogCache(cacheKey, "homepage", scope, page);
+  } catch (error) {
+    if (cached) page = cached;
+    else throw error;
+  }
   if (!page || !Array.isArray(page.components) || ![1, 2].includes(Number(page.schemaVersion))) {
     throw new Error("The published homepage format is not supported.");
   }

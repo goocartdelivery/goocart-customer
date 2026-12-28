@@ -26,7 +26,7 @@ export function ServiceSearch() {
     if (active === "FOOD") {
       // Carry the selected subcategory so the search screen scopes results to
       // it (e.g. searching within Biryani when Biryani is selected).
-      router.push({ pathname: "/(tabs)/search", params: category ? { category: category.key } : undefined });
+      router.push({ pathname: "/(tabs)/search", params: category ? { category: category.key, categoryLabel: category.label } : undefined });
     } else {
       router.push({ pathname: "/service/[type]", params: { type: active } });
     }

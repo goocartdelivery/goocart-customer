@@ -7,6 +7,7 @@ import { RideMapPreview } from "@/components/RideMapPreview";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { BookingSuccessModal } from "@/components/BookingSuccessModal";
 import { EmptyState } from "@/components/EmptyState";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { RemoteImage } from "@/components/RemoteImage";
 import { serviceMeta } from "@/constants/services";
 import { FarePreview, serviceOrderService, ServicePricing, ServiceProduct, getActiveJobOrder, ServiceOrder } from "@/services/ServiceOrderService";
@@ -38,6 +39,7 @@ export default function ServiceScreen(){
   const storeBill = useStoreCartBill();
   const openProduct = useProductDetailStore((s) => s.open);
   const [packageType,setPackageType]=useState("Small package");
+  const [searchQuery,setSearchQuery]=useState("");
   const [couponCode,setCouponCode]=useState(typeof couponCodeParam==="string"?couponCodeParam:"");
   const [preview,setPreview]=useState<FarePreview|null>(null);
   const [previewFor,setPreviewFor]=useState<string|null>(null);
@@ -52,6 +54,12 @@ export default function ServiceScreen(){
   const tripKey=`${pickup?.latitude},${pickup?.longitude}|${drop?.latitude},${drop?.longitude}`;
   const previewKey=`${tripKey}|${couponCode.trim().toUpperCase()}`;
   const previewIsCurrent=preview!==null&&previewFor===previewKey;
+  const visibleProducts = (products ?? []).filter((product) => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return true;
+    return [product.name, product.description, product.vendorName, product.category, product.unit ?? ""]
+      .some((value) => value.toLowerCase().includes(query));
+  });
 
   useEffect(()=>{
     setCouponCode(typeof couponCodeParam==="string"?couponCodeParam:"");
@@ -107,7 +115,7 @@ export default function ServiceScreen(){
   const change = (id: string, by: number) => {
     if (by > 0) {
       const p = products?.find((x) => x.id === id);
-      if (p?.variants?.length) { openProduct(p); return; }
+      if (p && (String(p.service).trim().toUpperCase() === "VEGETABLES" || p.variants?.length)) { openProduct(p); return; }
       if (p && p.stock > qtyFor(id)) storeAdd(storeProductRef(p));
       return;
     }
@@ -175,7 +183,7 @@ export default function ServiceScreen(){
       <PrimaryButton label={checkingFare?"Checking fare…":"Get live fare"} variant="outline" onPress={()=>void checkFare()} disabled={checkingFare||!pricing||!pickup||!drop}/>
       <PrimaryButton label={busy?"Booking…":user?`Book ${meta.label}`:"Sign in to book"} onPress={()=>void book()} disabled={busy||!previewIsCurrent||checkingActiveJob||!!activeJob}/>
     </View>:
-    products===null?<Text style={typography.body}>Loading live products…</Text>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="Admin can add products and stock from the Catalog page."/>:<><Text style={typography.eyebrow}>PRODUCTS & STOCK</Text>{products.map((product)=><View key={product.id} style={[styles.product, product.stock <= 0 && styles.productUnavailable]}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={styles.productInfo}><Text style={typography.bodyStrong} numberOfLines={2}>{product.name}</Text>
+    products===null?<GooCartLoader compact label={`Loading ${meta.label.toLowerCase()} products…`}/>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="Admin can add products and stock from the Catalog page."/>:<><View style={styles.searchBox}><Icon name="search" size={17} color={colors.muted}/><TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder={`Search ${meta.label.toLowerCase()} products…`} placeholderTextColor={colors.muted} style={styles.searchInput} returnKeyType="search" accessibilityLabel={`Search ${meta.label.toLowerCase()} products`}/>{searchQuery ? <Pressable onPress={()=>setSearchQuery("")} hitSlop={8} accessibilityLabel="Clear product search"><Text style={styles.clearSearch}>Clear</Text></Pressable> : null}</View>{visibleProducts.length===0?<Text style={styles.noResults}>No {meta.label.toLowerCase()} products match “{searchQuery.trim()}”.</Text>:null}<Text style={typography.eyebrow}>PRODUCTS & STOCK</Text>{visibleProducts.map((product)=><View key={product.id} style={[styles.product, product.stock <= 0 && styles.productUnavailable]}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={styles.productInfo}><Text style={typography.bodyStrong} numberOfLines={2}>{product.name}</Text>
           {product.prescriptionRequired ? <Text style={styles.rxTag}>Rx • PRESCRIPTION REQUIRED</Text> : null}
           <Text style={typography.caption}>{product.vendorName} • {product.description||product.eta}</Text>
           <Text style={[styles.price, product.stock <= 0 && styles.soldOut]}>{product.mrp ? <Text style={styles.mrpStrike}>₹{product.mrp}{product.unit?` • ${product.unit}`:""}  </Text> : null}₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""} • {product.stock <= 0 ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : `${product.stock} in stock`}</Text></View><View style={styles.stepper}>{qtyFor(product.id)>0?<Pressable onPress={()=>change(product.id,-1)} accessibilityLabel={`Decrease ${product.name}`}><Text style={styles.step}>−</Text></Pressable>:null}<Text style={typography.bodyStrong}>{qtyFor(product.id)}</Text><Pressable disabled={product.stock<=qtyFor(product.id)} onPress={()=>change(product.id,1)} accessibilityLabel={`Add ${product.name}`}><Text style={[styles.step,product.stock<=qtyFor(product.id)&&styles.soldOut]}>+</Text></Pressable></View></View>)}<View style={styles.checkout}><View><Text style={typography.caption}>{storeCount} item{storeCount===1?"":"s"} in Store Cart</Text><Text style={typography.h3}>₹{storeBill.total}</Text></View><PrimaryButton label={busy?"Placing…":user?"Proceed to Checkout":"Sign in"} onPress={()=>void book()} disabled={busy||storeCount===0}/></View></>}
@@ -206,6 +214,10 @@ const styles=StyleSheet.create({
   headerCopy:{flex:1,gap:3},
   headerIcon:{width:42,height:42,borderRadius:radius.md,alignItems:"center",justifyContent:"center"},
   content:{padding:spacing.xl,gap:spacing.md,paddingBottom:120,width:"100%",maxWidth:780,alignSelf:"center"},
+  searchBox:{height:48,flexDirection:"row",alignItems:"center",gap:spacing.sm,borderWidth:1,borderColor:colors.border,borderRadius:radius.pill,paddingHorizontal:spacing.md,backgroundColor:colors.surface},
+  searchInput:{flex:1,height:"100%",...typography.body,color:colors.text,paddingVertical:0},
+  clearSearch:{...typography.captionStrong,color:colors.primary},
+  noResults:{...typography.caption,color:colors.muted,textAlign:"center",paddingVertical:spacing.md},
   card:{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:radius.lg,padding:spacing.lg,gap:spacing.md},
   jobCard:{borderTopWidth:4,borderTopLeftRadius:radius.xl,borderTopRightRadius:radius.xl},
   cardHeading:{flexDirection:"row",alignItems:"center",gap:spacing.md},

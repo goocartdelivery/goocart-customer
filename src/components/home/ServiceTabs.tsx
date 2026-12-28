@@ -28,6 +28,11 @@ type Props = {
   onLayoutInfo?: (info: ServiceTabsLayoutInfo[]) => void;
   pillTranslateX?: Animated.Value;
   onScrollX?: Animated.Value;
+  /** Home-only aggregate tab. It keeps the selected service intact while
+   * letting the customer browse every catalogue on one screen. */
+  allSelected?: boolean;
+  onSelectAll?: () => void;
+  onSelectService?: () => void;
 };
 
 // The colored "active" pill slides between tabs instead of teleporting. Tab
@@ -40,7 +45,7 @@ type Props = {
 // parent can keep its header→tab connection glued to the pill when the row
 // scrolls on narrow screens. We also auto-scroll the active tab fully into
 // view so the connection never dangles off-screen.
-export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX: externalScrollX }: Props = {}) {
+export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX: externalScrollX, allSelected = false, onSelectAll, onSelectService }: Props = {}) {
   const active = useActiveServiceStore((s) => s.active);
   const setActive = useActiveServiceStore((s) => s.setActive);
   const theme = serviceConfig(active).theme;
@@ -61,6 +66,7 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
   const [contentW, setContentW] = useState(0);
   const currentScroll = useRef(0);
   const scrollRef = useRef<ScrollView>(null);
+  const selectedTabKey = allSelected ? "__all__" : active;
 
   useEffect(() => { void loadServices(); }, [loadServices]);
 
@@ -89,7 +95,7 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
   );
 
   useEffect(() => {
-    const x = tabX[active];
+    const x = tabX[selectedTabKey];
     if (x === undefined) return;
     if (!initialized.current) {
       initialized.current = true;
@@ -103,13 +109,13 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
       stiffness: 190,
       mass: 0.6,
     }).start();
-  }, [active, tabX, translateX]);
+  }, [selectedTabKey, tabX, translateX]);
 
   // Keep the active tab fully visible so the header connection stays on-screen:
   // scroll the row only when the tab is clipped (never on a simple tap that
   // leaves it visible, and never toward the past the row's boundaries).
   useEffect(() => {
-    const plannedX = tabX[active];
+    const plannedX = tabX[selectedTabKey];
     if (plannedX === undefined || viewportW <= 0) return;
     const maxScroll = Math.max(0, contentW - viewportW);
     const visiblePad = 24;
@@ -120,7 +126,7 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
     } else if (plannedX < cur + visiblePad) {
       scrollRef.current?.scrollTo({ x: Math.max(plannedX - visiblePad, 0), animated: true });
     }
-  }, [active, tabX, tabW, viewportW, contentW]);
+  }, [selectedTabKey, tabX, tabW, viewportW, contentW]);
 
   const onLayoutTab = (type: string) => (e: { nativeEvent: { layout: { x: number; width: number } } }) => {
     const { x, width } = e.nativeEvent.layout;
@@ -159,16 +165,32 @@ export function ServiceTabs({ onLayoutInfo, pillTranslateX: externalX, onScrollX
         pointerEvents="none"
         style={[
           styles.pill,
-          { width: tabW, height: 80, backgroundColor: theme.primary, transform: [{ translateX }] },
+          { width: tabW, height: 80, backgroundColor: allSelected ? colors.primary : theme.primary, transform: [{ translateX }] },
         ]}
       />
 
+      <Pressable
+        key="__all__"
+        onPress={() => onSelectAll?.()}
+        onLayout={onLayoutTab("__all__")}
+        accessibilityRole="button"
+        accessibilityLabel="Browse all services"
+        accessibilityState={{ selected: allSelected }}
+        style={[styles.tab, allSelected ? styles.tabActive : styles.tabInactive]}
+      >
+        <View style={styles.iconCircle}>
+          <Text style={styles.emoji}>✨</Text>
+        </View>
+        <Text style={[styles.label, { color: allSelected ? colors.white : colors.text }]} numberOfLines={1}>All</Text>
+      </Pressable>
+
       {services.map((s) => {
-        const isActive = s.type === active;
+        const isActive = !allSelected && s.type === active;
         return (
           <Pressable
             key={s.type}
             onPress={() => {
+              onSelectService?.();
               setActive(s.type);
               if (s.type === "BIKE_TAXI" || s.type === "PARCEL") {
                 router.push({ pathname: "/service/[type]", params: { type: s.type } });

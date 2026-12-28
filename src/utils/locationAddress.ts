@@ -49,7 +49,23 @@ const GENERIC_LOCATION_LABELS = new Set([
   "selected location",
   "selected place",
   "selected place in jangareddygudem service area",
+  "pinned location",
+  "location pin set",
 ]);
+
+/** True when a value is an app-generated placeholder rather than an address. */
+export function isGenericLocationText(value: string | null | undefined): boolean {
+  const normalized = value
+    ?.normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[.,;:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() ?? "";
+  return GENERIC_LOCATION_LABELS.has(normalized)
+    || /^selected place in .* service area$/.test(normalized)
+    || /^selected (location|place)$/.test(normalized)
+    || /^pinned location(?: near .*)?$/.test(normalized);
+}
 
 /** Prefer a place/address name when a saved label is only a generic preset. */
 export function getReadableLocationName(
@@ -58,12 +74,15 @@ export function getReadableLocationName(
   city?: string | null,
 ): string {
   const cleanLabel = label?.trim() ?? "";
-  if (cleanLabel && !GENERIC_LOCATION_LABELS.has(cleanLabel.toLocaleLowerCase()) && !isCoordinatePair(cleanLabel)) {
+  if (cleanLabel && !isGenericLocationText(cleanLabel) && !isCoordinatePair(cleanLabel)) {
     return cleanLabel;
   }
 
-  const addressName = formatReadableAddress([address]).split(",")[0]?.trim();
+  const addressName = formatReadableAddress([address])
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part && !isGenericLocationText(part));
   if (addressName) return addressName;
-  if (city?.trim() && !GENERIC_LOCATION_LABELS.has(city.trim().toLocaleLowerCase())) return city.trim();
-  return "Selected location";
+  if (city?.trim() && !isGenericLocationText(city)) return city.trim();
+  return "Pinned location";
 }

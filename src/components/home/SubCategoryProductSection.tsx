@@ -3,13 +3,14 @@ import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } fro
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { EmptyState } from "@/components/EmptyState";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { HomeCategory, ServiceConfig } from "@/constants/serviceHome";
 import { useCategoryProducts, useServiceFavorites, useServiceHomeStore } from "@/store/useServiceHomeStore";
 import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { colors, radius, spacing, typography } from "@/theme";
+import { useLocationStore } from "@/store/useLocationStore";
 
 type Props = {
   config: ServiceConfig;
@@ -25,6 +26,8 @@ export function SubCategoryProductSection({ config, category }: Props) {
   const state = useServiceHomeStore((s) => s.categoryProductsState[service]?.[category.key] ?? "idle");
   const errorMessage = useServiceHomeStore((s) => s.categoryProductsError[service]?.[category.key]);
   const load = useServiceHomeStore((s) => s.loadCategoryProducts);
+  const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
   const favorites = useServiceFavorites(service);
   const toggleFavorite = useServiceHomeStore((s) => s.toggleFavorite);
   const openProduct = useProductDetailStore((s) => s.open);
@@ -38,8 +41,9 @@ export function SubCategoryProductSection({ config, category }: Props) {
 
   useEffect(() => {
     setQuery("");
+    if (!locationHydrated || !location) return;
     void load(service, category.key);
-  }, [service, category.key, load]);
+  }, [service, category.key, load, locationHydrated, location, location?.latitude, location?.longitude, location?.pincode]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -81,14 +85,14 @@ export function SubCategoryProductSection({ config, category }: Props) {
 
       {error ? (
         <View style={styles.errorCard}>
-          <Text style={typography.bodyStrong}>Couldn\u2019t load {category.label.toLowerCase()} items</Text>
+          <Text style={typography.bodyStrong}>Couldn&apos;t load {category.label.toLowerCase()} items</Text>
           {errorMessage ? <Text style={styles.errorDetail}>{errorMessage}</Text> : null}
           <Pressable onPress={onRetry} accessibilityRole="button">
             <Text style={styles.retry}>Tap to retry</Text>
           </Pressable>
         </View>
       ) : loading ? (
-        <GridSkeleton cardWidth={cardWidth} />
+        <View style={styles.loader}><GooCartLoader compact label="Loading items…" /></View>
       ) : filtered.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -109,7 +113,7 @@ export function SubCategoryProductSection({ config, category }: Props) {
               favorite={Boolean(favorites[p.id])}
               onOpen={() => openProduct(p)}
               onToggleFav={() => toggleFavorite(service, p.id)}
-              onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
+              onInc={() => config.type === "VEGETABLES" || p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
               onDec={() => {
                 const line = storeItems.find((i) => i.productId === p.id);
                 if (line) updateQty(line.lineId, -1);
@@ -222,25 +226,9 @@ function SubCategoryProductCard({
   );
 }
 
-function GridSkeleton({ cardWidth }: { cardWidth: number }) {
-  return (
-    <View style={styles.grid}>
-      {Array.from({ length: 6 }).map((_, i) => (
-        <View key={i} style={{ width: cardWidth }}>
-          <SkeletonBlock width="100%" height={140} style={styles.skImage} />
-          <View style={{ padding: spacing.sm, gap: 6 }}>
-            <SkeletonBlock width="85%" height={12} />
-            <SkeletonBlock width="50%" height={10} />
-            <SkeletonBlock width="45%" height={12} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  loader: { alignItems: "center", paddingVertical: spacing.lg },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg },
   headIcon: { width: 46, height: 46, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
   headEmoji: { fontSize: 24 },

@@ -4,6 +4,17 @@ import { useCatalogStore } from "@/store/useCatalogStore";
 import { Coupon } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { RemoteImage } from "@/components/RemoteImage";
+import { useActiveServiceStore } from "@/store/useActiveServiceStore";
+import { serviceConfig } from "@/constants/serviceHome";
+import { SectionHeader } from "@/components/SectionHeader";
+
+function matchesService(coupon: Coupon, service: string): boolean {
+  const scope = coupon.service?.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (!scope || ["ALL", "ANY", "PLATFORM"].includes(scope)) {
+    return coupon.type !== "FIXED_FARE" || service === "BIKE_TAXI" || service === "PARCEL";
+  }
+  return scope === service;
+}
 
 function couponCopy(c: Coupon): string {
   switch (c.type) {
@@ -36,46 +47,52 @@ type Props = {
 
 export function OffersSection({ vegOnly = false }: Props) {
   const coupons = useCatalogStore((s) => s.coupons);
+  const service = useActiveServiceStore((s) => s.active);
+  const theme = serviceConfig(service).theme;
 
   // Only show active coupons that the backend has marked for the home page.
   // Falling back to demo offers here makes the app advertise coupons that
   // don't exist in production.
   const rows = useMemo(() => {
-    const home = coupons.filter((c) => c.showOnHome);
+    const home = coupons.filter((c) => c.showOnHome && matchesService(c, service));
     return vegOnly ? home.filter((c) => !c.foodType || c.foodType === "veg") : home;
-  }, [coupons, vegOnly]);
+  }, [coupons, service, vegOnly]);
 
   if (!rows.length) return null;
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wrap}>
-      {rows.map((c) => (
-        <View key={c.code} style={styles.card}>
-          {c.imageUrl ? (
-            <>
-              <RemoteImage uri={c.imageUrl} fallbackLabel={c.code} style={StyleSheet.absoluteFillObject} />
-              <View style={styles.scrim} />
-            </>
-          ) : null}
-          <View style={styles.content}>
-            <Text style={styles.value}>{couponCopy(c)}</Text>
-            <Text style={styles.title} numberOfLines={1}>
-              {c.title}
-            </Text>
-            <Text style={styles.rule} numberOfLines={1}>
-              {couponRule(c)}
-            </Text>
-            <View style={styles.codeChip}>
-              <Text style={styles.code}>{c.code}</Text>
+    <View style={styles.section}>
+      <SectionHeader title="Offers for you" subtitle="Live discounts & coupons" />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wrap}>
+        {rows.map((c) => (
+          <View key={c.code} style={[styles.card, { backgroundColor: theme.gradientDeep }]}>
+            {c.imageUrl ? (
+              <>
+                <RemoteImage uri={c.imageUrl} fallbackLabel={c.code} style={StyleSheet.absoluteFillObject} />
+                <View style={styles.scrim} />
+              </>
+            ) : null}
+            <View style={styles.content}>
+              <Text style={styles.value}>{couponCopy(c)}</Text>
+              <Text style={styles.title} numberOfLines={1}>
+                {c.title}
+              </Text>
+              <Text style={styles.rule} numberOfLines={1}>
+                {couponRule(c)}
+              </Text>
+              <View style={[styles.codeChip, { backgroundColor: theme.primary }]}>
+                <Text style={styles.code}>{c.code}</Text>
+              </View>
             </View>
           </View>
-        </View>
-      ))}
-    </ScrollView>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  section: { gap: spacing.sm, marginTop: spacing.sm },
   wrap: { gap: 12, paddingHorizontal: spacing.lg },
   card: {
     width: 248,

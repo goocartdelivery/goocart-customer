@@ -1,0 +1,10 @@
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ScreenHeader } from "@/components/ScreenHeader";
+import { colors, spacing, typography } from "@/theme";
+
+export default function SupportHomeScreen() {
+  return <SafeAreaView style={styles.safe} edges={["top"]}><ScreenHeader title="Help & Support" subtitle="We’re here to help with your orders" /><View style={styles.content}><View style={styles.card}><Text style={styles.title}>Need help with an order?</Text><Text style={styles.copy}>Open an order to report a payment, delivery, missing-item or refund issue. Your support request stays linked to the order for faster resolution.</Text><Pressable onPress={() => router.push("/(tabs)/activity")} style={styles.primary}><Text style={styles.primaryText}>View my orders</Text></Pressable></View><View style={styles.card}><Text style={styles.title}>Fresh365 support</Text><Text style={styles.copy}>Open your membership dashboard to review deliveries, payment history and available support actions.</Text><Pressable onPress={() => router.push("/(tabs)/fresh365")} style={styles.secondary}><Text style={styles.secondaryText}>Open Fresh365</Text></Pressable></View></View></SafeAreaView>;
+}
+const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: colors.background }, content: { padding: spacing.lg, gap: spacing.md }, card: { padding: spacing.lg, backgroundColor: colors.surface, borderRadius: 18, borderWidth: 1, borderColor: colors.border, gap: spacing.md }, title: { ...typography.h2, color: colors.text }, copy: { ...typography.body, color: colors.muted, lineHeight: 21 }, primary: { backgroundColor: colors.primary, borderRadius: 12, padding: spacing.md, alignItems: "center" }, primaryText: { ...typography.button, color: colors.white }, secondary: { borderWidth: 1, borderColor: colors.primary, borderRadius: 12, padding: spacing.md, alignItems: "center" }, secondaryText: { ...typography.button, color: colors.primary } });

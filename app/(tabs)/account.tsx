@@ -1,6 +1,7 @@
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
+import type { Href } from "expo-router";
 import { colors, radius, spacing, typography } from "@/theme";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useLocationStore } from "@/store/useLocationStore";
@@ -14,7 +15,6 @@ export default function AccountScreen() {
   const location = useLocationStore((s) => s.selected);
   const clearCart = useCartStore((s) => s.clear);
 
-  const notAvailableYet = (label: string) => Alert.alert(label, `${label} is coming in a later build phase.`);
   const requireSignIn = (destination: string) => router.push({ pathname: "/login", params: { returnTo: destination } });
 
   const rows: Row[] = [
@@ -23,11 +23,11 @@ export default function AccountScreen() {
     { label: "My Parcels", onPress: () => (user ? router.push({ pathname: "/(tabs)/activity", params: { tab: "PARCELS" } }) : requireSignIn("/(tabs)/activity")) },
     { label: "Saved Addresses", onPress: () => (user ? router.push("/checkout/address") : requireSignIn("/checkout/address")) },
     { label: "Favorites", onPress: () => router.push("/favorites") },
-    { label: "Payments", onPress: () => notAvailableYet("Payments") },
-    { label: "Goocart Wallet", onPress: () => notAvailableYet("Goocart Wallet") },
-    { label: "Offers", onPress: () => notAvailableYet("Offers") },
-    { label: "Notifications", onPress: () => notAvailableYet("Notifications") },
-    { label: "Help & Support", onPress: () => notAvailableYet("Help & Support") },
+    { label: "Fresh365 membership", onPress: () => (user ? router.push("/(tabs)/fresh365" as Href) : requireSignIn("/(tabs)/fresh365")) },
+    { label: "Smart Storage", onPress: () => router.push("/smart-storage" as Href) },
+    { label: "Offers", onPress: () => router.push("/(tabs)/offers") },
+    { label: "Notifications", onPress: () => (user ? router.push("/notifications" as Href) : requireSignIn("/notifications")) },
+    { label: "Help & Support", onPress: () => router.push("/support" as Href) },
   ];
 
   const runLogout = () => {

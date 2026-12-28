@@ -101,7 +101,10 @@ function formatCount(count: number): string {
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  // Keep the menu readable on wide screens while remaining full-width on a phone.
+  // This prevents the image and Add button from being pushed to the far edge of
+  // a desktop browser viewport.
+  card: { width: "100%", maxWidth: 900, alignSelf: "center", minHeight: 132, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   cardUnavailable: { opacity: 0.55 },
   info: { flex: 1, minWidth: 0, gap: 6, paddingRight: spacing.xs },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -113,9 +116,9 @@ const styles = StyleSheet.create({
   divider: { color: colors.border },
   rating: { ...typography.caption, color: colors.success, fontWeight: "700" },
   description: { ...typography.caption, color: colors.muted, lineHeight: 17, marginTop: 1 },
-  actionCol: { width: 108, alignItems: "center" },
-  photo: { width: 108, height: 88, borderRadius: radius.md, backgroundColor: colors.background },
-  controlWrap: { width: 108, height: 34, marginTop: 6, alignItems: "center" },
+  actionCol: { width: 120, alignItems: "center" },
+  photo: { width: 112, height: 92, borderRadius: radius.md, backgroundColor: colors.background },
+  controlWrap: { width: 112, height: 34, marginTop: 6, alignItems: "center" },
   control: { position: "absolute", width: "100%", alignItems: "center" },
   addBtn: {
     backgroundColor: colors.surface,

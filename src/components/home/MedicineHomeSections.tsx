@@ -10,6 +10,7 @@ import { useServiceHomeStore, useServiceProducts, useServiceProductCategories } 
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { productCategoriesFromProducts } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
+import { useLocationStore } from "@/store/useLocationStore";
 
 type Props = {
   selectedCategory: HomeCategory | null;
@@ -27,10 +28,13 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
   const state = useServiceHomeStore((s) => s.productsState[SERVICE] ?? "idle");
   const errorMessage = useServiceHomeStore((s) => s.productsError[SERVICE]);
   const loadProducts = useServiceHomeStore((s) => s.loadProducts);
+  const location = useLocationStore((s) => s.selected);
+  const locationHydrated = useLocationStore((s) => s.hasHydrated);
 
   useEffect(() => {
+    if (!locationHydrated || !location) return;
     void loadProducts(SERVICE);
-  }, [loadProducts]);
+  }, [loadProducts, locationHydrated, location, location?.latitude, location?.longitude, location?.pincode]);
 
   const loading = state === "idle" || state === "loading";
   const error = state === "error";
@@ -57,7 +61,7 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
   if (error) {
     return (
       <View style={styles.errorCard}>
-        <Text style={typography.bodyStrong}>Couldn\u2019t load medicine products</Text>
+        <Text style={typography.bodyStrong}>Couldn&apos;t load medicine products</Text>
         {errorMessage ? <Text style={styles.errorDetail}>{errorMessage}</Text> : null}
         <Pressable onPress={() => void loadProducts(SERVICE, true)} accessibilityRole="button">
           <Text style={styles.retry}>Tap to retry</Text>

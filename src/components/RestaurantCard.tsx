@@ -1,8 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Restaurant } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
+import { restaurantService } from "@/services/RestaurantService";
 
 type Props = {
   restaurant: Restaurant;
@@ -13,13 +15,35 @@ type Props = {
 };
 
 export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFav }: Props) {
+  const [imageUrl, setImageUrl] = useState<string | null>(restaurant.imageUrl);
+  const imageRecoveryAttempted = useRef(false);
+
+  const recoverVendorImage = () => {
+    if (imageRecoveryAttempted.current) return;
+    imageRecoveryAttempted.current = true;
+    void restaurantService.getRestaurantWithMenu(restaurant.id)
+      .then((detail) => {
+        const detailImage = detail?.restaurant.imageUrl;
+        if (detailImage) setImageUrl(detailImage);
+      })
+      .catch(() => undefined);
+  };
+
+  useEffect(() => {
+    setImageUrl(restaurant.imageUrl);
+    imageRecoveryAttempted.current = false;
+    if (!restaurant.imageUrl) recoverVendorImage();
+    // Recovery is guarded by the ref and only follows the list record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurant.id, restaurant.imageUrl]);
+
   const eta = `${restaurant.deliveryTimeMin}–${restaurant.deliveryTimeMax} min`;
   const distance = Number.isFinite(restaurant.distanceKm) ? `${restaurant.distanceKm.toFixed(1)} km · ` : "";
 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, wide && styles.cardWide, pressed && styles.pressed]}>
       <View style={styles.photoWrap}>
-        <RemoteImage uri={restaurant.imageUrl} fallbackLabel={restaurant.name} style={wide ? styles.photoWide : styles.photo} />
+        <RemoteImage uri={imageUrl} fallbackLabel={restaurant.name} style={wide ? styles.photoWide : styles.photo} onError={recoverVendorImage} />
 
         {onToggleFav ? (
           <Pressable style={styles.heartBtn} onPress={onToggleFav} hitSlop={8} accessibilityLabel={favorite ? "Remove from favorites" : "Add to favorites"}>
@@ -51,8 +75,10 @@ export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFa
           <Text style={styles.name} numberOfLines={1}>
             {restaurant.name}
           </Text>
-          <View style={styles.ratingPill}>
-            <Text style={styles.ratingText}>★ {restaurant.rating.toFixed(1)}</Text>
+          <View style={[styles.ratingPill, !(restaurant.rating > 0) && styles.newPill]}>
+            <Text style={[styles.ratingText, !(restaurant.rating > 0) && styles.newText]}>
+              {restaurant.rating > 0 ? `★ ${restaurant.rating.toFixed(1)}` : "New"}
+            </Text>
           </View>
         </View>
 
@@ -95,8 +121,8 @@ const styles = StyleSheet.create({
   cardWide: { width: "100%" },
   pressed: { opacity: 0.94, transform: [{ scale: 0.985 }] },
   photoWrap: { position: "relative" },
-  photo: { height: 164, width: "100%" },
-  photoWide: { height: 188, width: "100%" },
+  photo: { height: 164, width: "100%", aspectRatio: 1.55 },
+  photoWide: { height: 188, width: "100%", aspectRatio: 1.85 },
   etaBadge: {
     position: "absolute",
     left: spacing.sm,
@@ -131,18 +157,20 @@ const styles = StyleSheet.create({
   closedOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "#000000A6", alignItems: "center", justifyContent: "center" },
   closedText: { color: colors.white, fontWeight: "800", fontSize: 13, letterSpacing: 1 },
   closedSub: { color: "#DDDDDD", fontSize: 11, marginTop: 2 },
-  body: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 5 },
-  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  name: { ...typography.h3, flex: 1, fontSize: 16, fontWeight: "800" },
+  body: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 5, minHeight: 126 },
+  titleRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: spacing.sm, minHeight: 24 },
+  name: { ...typography.h3, flex: 1, minWidth: 0, fontSize: 16, fontWeight: "800", lineHeight: 20 },
   ratingPill: { flexDirection: "row", backgroundColor: colors.success, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7 },
   ratingText: { color: colors.white, fontSize: 11, fontWeight: "800" },
+  newPill: { backgroundColor: colors.successMuted },
+  newText: { color: colors.success },
   cuisines: { ...typography.caption, color: "#6B645E", fontSize: 12 },
   meta: { ...typography.caption, color: colors.muted, fontSize: 11.5 },
   offerStrip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginTop: 8,
+    marginTop: "auto",
     paddingTop: 8,
     backgroundColor: colors.primaryMuted,
     borderRadius: radius.sm,

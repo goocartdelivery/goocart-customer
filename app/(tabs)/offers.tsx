@@ -10,7 +10,7 @@ import { useLocationStore } from "@/store/useLocationStore";
 import { ServiceType } from "@/types";
 import { OfferCard } from "@/components/offers/OfferCard";
 import { EmptyState } from "@/components/EmptyState";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { colors, spacing, typography } from "@/theme";
 
 function couponService(value?: string): ServiceType {
@@ -94,9 +94,7 @@ export default function OffersScreen() {
           <View style={styles.note}><Text style={styles.noteText}>Offers are checked again by GooCart at checkout, so the final bill stays accurate.</Text></View>
         ) : null}
         ListEmptyComponent={loading ? (
-          <View style={styles.skeletonList}>
-            {[0, 1, 2].map((item) => <SkeletonBlock key={item} width="100%" height={250} style={styles.skeletonCard} />)}
-          </View>
+          <View style={styles.skeletonList}><GooCartLoader compact label="Loading offers…" /></View>
         ) : selectedLocation ? (
           <EmptyState icon={loadFailed ? "alert" : "offer"} title={loadFailed ? "Offers couldn't load" : "No offers available yet"} copy={loadFailed ? "Check your connection and pull down to try again." : `New ${label(activeService).toLowerCase()} offers for your selected delivery location will appear here.`} />
         ) : (

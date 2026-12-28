@@ -14,6 +14,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { serviceOrderService } from "@/services/ServiceOrderService";
 import { PaymentMethod } from "@/types";
+import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 
 const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
   { id: "UPI", label: "UPI" },
@@ -174,7 +175,7 @@ export default function StoreCheckoutScreen() {
           <View style={styles.methodGrid}>
           {PAYMENT_METHODS.map((m) => (
             <Pressable key={m.id} accessibilityRole="radio" accessibilityState={{ selected: method === m.id }} style={[styles.methodCard, method === m.id && styles.methodCardActive]} onPress={() => setMethod(m.id)}>
-              <View style={[styles.methodIcon, method === m.id && styles.methodIconActive]}><Icon name={(PAYMENT_META[m.id] ?? PAYMENT_META.UPI)!.icon} size={19} color={method === m.id ? colors.primary : colors.muted} /></View>
+              <PaymentMethodIcon method={m.id} size={36} />
               <View style={styles.methodCopy}>
                 <Text style={styles.methodTitle} numberOfLines={1}>{m.label}</Text>
                 <Text style={styles.methodHelper} numberOfLines={1}>{(PAYMENT_META[m.id] ?? PAYMENT_META.UPI)!.helper}</Text>

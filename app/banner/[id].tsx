@@ -223,6 +223,21 @@ export default function BannerOfferScreen() {
     setSelectedComboIds((current) => [...current, product.id]);
   };
 
+  // A fixed combo always contains one included unit of each selected variety.
+  // Extra units are regular cart lines, so the combo discount remains valid
+  // while the customer can still choose the total quantity on this screen.
+  const comboQuantity = (product: BannerOfferProduct) => (selectedComboIds.includes(product.id) ? 1 : 0) + storeQty(product.id);
+  const comboExtraQuantity = (product: BannerOfferProduct) => storeQty(product.id);
+  const decreaseComboQuantity = (product: BannerOfferProduct) => {
+    const option = selectedOption(product);
+    const line = storeItems.find((item) => !item.comboPackId && item.productId === product.id && item.variantId === option?.key);
+    if (line) {
+      updateStoreQty(line.lineId, -1);
+      return;
+    }
+    toggleComboProduct(product);
+  };
+
   const addVegetableCombo = () => {
     if (!data || !comboComplete) return;
     const vendorId = selectedComboProducts[0]?.vendorId;
@@ -352,14 +367,28 @@ export default function BannerOfferScreen() {
                     {p.variants?.length ? <View style={styles.qtyRow}>{p.variants.map((variant) => <Pressable key={variant.key} style={[styles.qtyBtn, (selectedVariantIds[p.id] ?? p.variants?.[0]?.key) === variant.key && styles.comboSelectedBtn]} onPress={() => setSelectedVariantIds((current) => ({ ...current, [p.id]: variant.key }))}><Text style={styles.addBtnText}>{variant.unit || variant.name} · ₹{Math.round(variant.price)}</Text></Pressable>)}</View> : null}
                     {isVegetableCombo ? (
                       <View style={styles.qtyRow}>
-                        <Pressable
-                          style={[styles.addBtn, selectedComboIds.includes(p.id) && styles.comboSelectedBtn]}
-                          onPress={() => toggleComboProduct(p)}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: selectedComboIds.includes(p.id) }}
-                        >
-                          <Text style={styles.addBtnText}>{selectedComboIds.includes(p.id) ? "✓ Selected · 1" : "Select · 1"}</Text>
-                        </Pressable>
+                        {selectedComboIds.includes(p.id) ? (
+                          <>
+                            <Pressable style={styles.qtyBtn} onPress={() => decreaseComboQuantity(p)} accessibilityRole="button" accessibilityLabel={`Decrease ${p.name} quantity`}>
+                              <Text style={styles.qtyBtnText}>−</Text>
+                            </Pressable>
+                            <Text style={styles.qty} accessibilityLabel={`${comboQuantity(p)} total: 1 included${comboExtraQuantity(p) ? ` and ${comboExtraQuantity(p)} extra` : ""}`}>
+                              {comboExtraQuantity(p) ? `1 + ${comboExtraQuantity(p)}` : "1"}
+                            </Text>
+                            <Pressable style={styles.qtyBtn} onPress={() => addStore(p)} accessibilityRole="button" accessibilityLabel={`Increase ${p.name} quantity`}>
+                              <Text style={styles.qtyBtnText}>+</Text>
+                            </Pressable>
+                          </>
+                        ) : (
+                          <Pressable
+                            style={styles.addBtn}
+                            onPress={() => toggleComboProduct(p)}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: false }}
+                          >
+                            <Text style={styles.addBtnText}>Select · 1</Text>
+                          </Pressable>
+                        )}
                       </View>
                     ) : <View style={styles.qtyRow}>
                       {qty > 0 ? (

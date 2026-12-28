@@ -3,6 +3,7 @@ import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { colors, radius, spacing, typography } from "@/theme";
+import { productFallbackEmoji } from "@/utils/productVisuals";
 
 type Props = {
   product: ServiceProduct;
@@ -21,10 +22,14 @@ export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOp
   const atLimit = qty >= product.stock;
   const desc = product.description || product.eta || "";
   const open = onOpen ?? (() => undefined);
+  const shownPrice = product.variants?.[0]?.price ?? product.price;
+  const mrp = product.mrp && product.mrp > shownPrice ? product.mrp : null;
+  const discountPercent = mrp ? Math.round(((mrp - shownPrice) / mrp) * 100) : 0;
   return (
     <View style={[styles.card, { width: cardWidth }, !inStock && styles.unavailable]}>
       <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`View ${product.name}`} style={styles.imageWrap}>
-        <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.image} contentFit="cover" />
+        <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} fallbackEmoji={productFallbackEmoji(product.name, product.service)} style={styles.image} contentFit="cover" />
+        {discountPercent > 0 ? <View style={styles.discountBadge}><Text style={styles.discountText}>{discountPercent}% OFF</Text></View> : null}
         {product.prescriptionRequired ? (
           <View style={styles.rxBadge}>
             <Text style={styles.rxText}>Rx</Text>
@@ -44,7 +49,13 @@ export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOp
         </Pressable>
         <Text style={[styles.stock, !inStock && styles.soldOut]}>{!inStock ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : "In stock"}</Text>
         <View style={styles.bottomRow}>
-          <Text style={[styles.price, { color: accent }]}>₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
+          <View style={styles.priceStack}>
+            <View style={styles.priceLine}>
+              <Text style={[styles.price, { color: accent }]} numberOfLines={2}>₹{shownPrice}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
+              {mrp ? <Text style={styles.mrp}>₹{mrp}</Text> : null}
+            </View>
+            {product.eta ? <Text style={styles.eta}>{product.eta}</Text> : null}
+          </View>
           <View style={styles.actionSlot}>
             {qty === 0 ? (
               <Pressable
@@ -89,6 +100,8 @@ const styles = StyleSheet.create({
   },
   imageWrap: { width: "100%", aspectRatio: 1.15, backgroundColor: "#F0EBE6" },
   image: { width: "100%", height: "100%" },
+  discountBadge: { position: "absolute", top: 6, left: 6, backgroundColor: "#0E9F6E", borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
+  discountText: { color: colors.white, fontSize: 9, fontWeight: "900" },
   rxBadge: {
     position: "absolute",
     left: 6,
@@ -111,8 +124,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: spacing.sm,
   },
-  price: { fontSize: 15, fontWeight: "800" },
-  actionSlot: { height: 28, alignItems: "center", justifyContent: "center" },
+  priceStack: { flex: 1, minWidth: 0 },
+  priceLine: { flexDirection: "row", alignItems: "baseline", gap: 5 },
+  price: { minWidth: 0, fontSize: 14, lineHeight: 17, fontWeight: "800" },
+  mrp: { color: colors.muted, fontSize: 10, textDecorationLine: "line-through" },
+  eta: { ...typography.caption, color: colors.muted, fontSize: 9, marginTop: 2 },
+  actionSlot: { flexShrink: 0, height: 28, alignItems: "center", justifyContent: "center" },
   addBtn: {
     borderWidth: 1.5,
     paddingHorizontal: 10,

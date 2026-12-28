@@ -5,6 +5,9 @@ const PRODUCT_EMOJI_RULES: [RegExp, string][] = [
   [/potato/, "🥔"],
   [/carrot/, "🥕"],
   [/mango/, "🥭"],
+  [/milk|curd|paneer|cheese|dairy/, "🥛"],
+  [/atta|flour|wheat|maida/, "🌾"],
+  [/salt|spice|masala|turmeric/, "🧂"],
   [/apple|orange|banana|grape|fruit|papaya/, "🍎"],
   [/water|juice|drink|cola|beverage/, "🥤"],
   [/ice cream|kulfi|frozen dessert/, "🍨"],
@@ -16,6 +19,7 @@ const PRODUCT_EMOJI_RULES: [RegExp, string][] = [
   [/shampoo|lotion|cream|personal care/, "🧴"],
   [/stationery|pen|pencil|notebook/, "✏️"],
   [/medicine|tablet|capsule|pharmacy/, "💊"],
+  [/bandage|first aid|antiseptic/, "🩹"],
 ];
 
 /** A friendly image placeholder for catalog items that do not have a photo. */

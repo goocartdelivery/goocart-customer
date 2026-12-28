@@ -35,6 +35,13 @@ function categoryLabel(category: string, type: ServiceType): string {
   return formatProductCategoryLabel(category);
 }
 
+type WeightOption = { key: string; name: string; unit: string; price: number; fraction: number };
+
+function formatWeight(grams: number): string {
+  if (grams >= 1000 && grams % 1000 === 0) return `${grams / 1000}kg`;
+  return `${grams}g`;
+}
+
 // Full product detail in a slide-up sheet. Owns a single instance mounted at
 // the app root; cards open it via useProductDetailStore.open(product). Quantity
 // lives in the shared store cart (addItem/updateQty) so ADD on the card and the
@@ -73,27 +80,53 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
 
   const type = typeFor(product.service);
   const accent = serviceConfig(type).theme.primary;
+  const isVegetable = type === "VEGETABLES";
+  const isKilogramProduct = /kg\b/i.test(product.unit || "") || /kilogram/i.test(product.unit || "");
+  const derivedWeightOptions: WeightOption[] = isVegetable && isKilogramProduct && !product.variants?.length
+    ? [
+      { key: "250g", name: "250g", unit: "250g", price: Math.round(product.price * 0.25), fraction: 0.25 },
+      { key: "500g", name: "500g", unit: "500g", price: Math.round(product.price * 0.5), fraction: 0.5 },
+      { key: "1kg", name: "1kg", unit: "1kg", price: Math.round(product.price), fraction: 1 },
+    ]
+    : [];
+  const defaultOptionKey = product.variants?.[0]?.key ?? derivedWeightOptions[derivedWeightOptions.length - 1]?.key ?? "";
   const favorites = useServiceFavorites(type);
   const toggleFavorite = useServiceHomeStore((s) => s.toggleFavorite);
 
-  const [selectedVariantId, setSelectedVariantId] = useState(product.variants?.[0]?.key ?? "");
-  useEffect(() => setSelectedVariantId(product.variants?.[0]?.key ?? ""), [product.id, product.variants]);
+  const [selectedVariantId, setSelectedVariantId] = useState(defaultOptionKey);
+  const [selectedQuantity, setSelectedQuantity] = useState(1);
+  useEffect(() => setSelectedVariantId(defaultOptionKey), [defaultOptionKey, product.id]);
+  useEffect(() => setSelectedQuantity(1), [product.id, selectedVariantId]);
   const selectedVariant = product.variants?.find((variant) => variant.key === selectedVariantId) ?? product.variants?.[0];
-  const unitPrice = selectedVariant?.price ?? product.price;
-  const variantId = selectedVariant?.key;
+  const selectedWeight = derivedWeightOptions.find((option) => option.key === selectedVariantId);
+  const unitPrice = selectedWeight?.price ?? selectedVariant?.price ?? product.price;
+  const variantId = selectedVariant?.key ?? selectedWeight?.key;
   const line = items.find((i) => i.productId === product.id && i.variantId === variantId);
   const qty = line?.quantity ?? 0;
   const totalProductQty = items.filter((i) => i.productId === product.id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
   const inStock = product.stock > 0;
   const atStockLimit = totalProductQty >= product.stock;
+  const remainingStock = Math.max(0, product.stock - totalProductQty);
   const lowStock = inStock && product.stock <= 5;
-  const hasMrp = product.mrp != null && product.mrp > unitPrice;
-  const offPercent = hasMrp ? Math.round(((product.mrp! - unitPrice) / product.mrp!) * 100) : 0;
+  const selectedMrp = product.mrp == null
+    ? null
+    : selectedWeight
+      ? Math.round(product.mrp * selectedWeight.fraction)
+      : product.mrp;
+  const hasMrp = selectedMrp != null && selectedMrp > unitPrice;
+  const offPercent = hasMrp ? Math.round(((selectedMrp! - unitPrice) / selectedMrp!) * 100) : 0;
   const favorite = Boolean(favorites[product.id]);
+  const quantitySummary = isVegetable && selectedWeight
+    ? `${selectedWeight.unit} × ${selectedQuantity} = ${formatWeight(Math.round(selectedWeight.fraction * 1000 * selectedQuantity))} total`
+    : product.description;
 
   const inc = () => {
     if (totalProductQty >= product.stock) return;
-    addItem(storeProductRef({ ...product, price: unitPrice, variantId, variantName: selectedVariant?.name, unit: selectedVariant?.unit || selectedVariant?.name || product.unit || undefined }));
+    addItem(storeProductRef({ ...product, price: unitPrice, variantId, variantName: selectedWeight?.name || selectedVariant?.name, unit: selectedWeight?.unit || selectedVariant?.unit || selectedVariant?.name || product.unit || undefined }));
+  };
+  const addSelectedQuantity = () => {
+    const count = Math.min(selectedQuantity, remainingStock, 20);
+    for (let index = 0; index < count; index += 1) inc();
   };
   const dec = () => {
     if (line) updateQty(line.lineId, -1);
@@ -150,6 +183,59 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
             </View>
           ) : null}
 
+          {isVegetable && derivedWeightOptions.length > 0 ? (
+            <View style={styles.variantBlock}>
+              <View style={styles.quantityHeader}>
+                <Text style={styles.descTitle}>Choose pack size</Text>
+                <Text style={styles.quantityHint}>Price based on 1kg rate</Text>
+              </View>
+              <View style={styles.variantOptions}>
+                {derivedWeightOptions.map((option) => (
+                  <Pressable
+                    key={option.key}
+                    onPress={() => setSelectedVariantId(option.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: option.key === selectedWeight?.key }}
+                    style={[styles.variantOption, option.key === selectedWeight?.key && { borderColor: accent, backgroundColor: `${accent}12` }]}
+                  >
+                    <Text style={[styles.variantLabel, option.key === selectedWeight?.key && { color: accent }]}>{option.name}</Text>
+                    <Text style={styles.variantPrice}>₹{option.price}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {type === "VEGETABLES" ? (
+            <View style={styles.quantityBlock}>
+              <View style={styles.quantityHeader}>
+                <Text style={styles.descTitle}>Number of packs</Text>
+                <Text style={styles.quantityHint}>{selectedWeight?.unit || selectedVariant?.unit || product.unit || "unit"} each</Text>
+              </View>
+              <View style={styles.quantityRow}>
+                <Pressable
+                  onPress={() => setSelectedQuantity((value) => Math.max(1, value - 1))}
+                  disabled={selectedQuantity <= 1}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease quantity"
+                  style={styles.quantityButton}
+                >
+                  <Icon name="minus" size={17} color={selectedQuantity <= 1 ? colors.muted : accent} />
+                </Pressable>
+                <Text style={[styles.quantityValue, { color: accent }]}>{selectedQuantity}</Text>
+                <Pressable
+                  onPress={() => setSelectedQuantity((value) => Math.min(Math.max(1, remainingStock), value + 1))}
+                  disabled={!inStock || selectedQuantity >= remainingStock || selectedQuantity >= 20}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase quantity"
+                  style={styles.quantityButton}
+                >
+                  <Icon name="plus" size={17} color={!inStock || selectedQuantity >= remainingStock || selectedQuantity >= 20 ? colors.muted : accent} />
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.infoRow}>
             {product.rating > 0 ? (
               <View style={styles.infoChip}>
@@ -168,7 +254,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
 
           <View style={styles.priceRow}>
             <Text style={[styles.price, { color: accent }]}>₹{unitPrice}</Text>
-            {hasMrp ? <Text style={styles.mrp}>₹{product.mrp}</Text> : null}
+            {hasMrp ? <Text style={styles.mrp}>₹{selectedMrp}</Text> : null}
             <Text style={[styles.stock, { color: inStock ? colors.success : colors.error }]}>
               {!inStock ? "Out of stock" : lowStock ? `Only ${product.stock} left` : "In stock"}
             </Text>
@@ -184,7 +270,7 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
           {product.description ? (
             <View style={styles.descBlock}>
               <Text style={styles.descTitle}>About this product</Text>
-              <Text style={styles.desc}>{product.description}</Text>
+              <Text style={styles.desc}>{quantitySummary}</Text>
             </View>
           ) : null}
         </View>
@@ -193,13 +279,13 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
       <View style={styles.footer}>
         {qty === 0 ? (
           <Pressable
-            onPress={inStock ? inc : undefined}
+            onPress={inStock ? (type === "VEGETABLES" ? addSelectedQuantity : inc) : undefined}
             disabled={!inStock}
             accessibilityRole="button"
             accessibilityLabel={`Add ${product.name} to cart`}
             style={({ pressed }) => [styles.addFull, { backgroundColor: accent }, pressed && styles.pressed, !inStock && styles.disabled]}
           >
-            <Text style={styles.addFullText}>{inStock ? `Add to Cart · ₹${unitPrice}` : "Out of Stock"}</Text>
+            <Text style={styles.addFullText}>{inStock ? `Add to Cart · ₹${Math.round(unitPrice * (type === "VEGETABLES" ? selectedQuantity : 1))}` : "Out of Stock"}</Text>
           </Pressable>
         ) : (
           <View style={styles.footerRow}>
@@ -292,6 +378,12 @@ const styles = StyleSheet.create({
   variantOption: { minWidth: 84, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   variantLabel: { ...typography.caption, color: colors.text, fontWeight: "700" },
   variantPrice: { ...typography.caption, color: colors.dark, fontWeight: "800", marginTop: 2 },
+  quantityBlock: { gap: spacing.xs, marginTop: spacing.xs },
+  quantityHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  quantityHint: { ...typography.caption, color: colors.muted },
+  quantityRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.xs, height: 44 },
+  quantityButton: { width: 34, height: 38, alignItems: "center", justifyContent: "center" },
+  quantityValue: { minWidth: 26, textAlign: "center", fontSize: 18, fontWeight: "900" },
   infoRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   infoChip: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 3 },
   infoChipText: { fontSize: 12, fontWeight: "700", color: colors.text },

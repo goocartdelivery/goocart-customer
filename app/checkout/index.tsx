@@ -15,6 +15,7 @@ import { PaymentMethod, Restaurant } from "@/types";
 import { restaurantService } from "@/services/RestaurantService";
 import { useFoodGiftReward } from "@/hooks/useFoodGiftReward";
 import { productFallbackEmoji } from "@/utils/productVisuals";
+import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 
 const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
   { id: "UPI", label: "UPI" },
@@ -144,6 +145,7 @@ export default function CheckoutScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
+                  <PaymentMethodIcon method={m.id} size={34} />
                   <View style={[styles.radio, selected && styles.radioActive]}>
                     {selected ? <View style={styles.radioDot} /> : null}
                   </View>

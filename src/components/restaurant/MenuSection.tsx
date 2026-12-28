@@ -41,6 +41,6 @@ export function MenuSection({ title, items, onLayoutY, quantityFor, onAdd, onInc
 }
 
 const styles = StyleSheet.create({
-  title: { ...typography.h2, fontSize: 18, paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.sm },
-  list: { paddingHorizontal: spacing.xl },
+  title: { ...typography.h2, fontSize: 18, width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.sm },
+  list: { width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: spacing.xl },
 });

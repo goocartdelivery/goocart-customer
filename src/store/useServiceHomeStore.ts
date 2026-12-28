@@ -1,14 +1,21 @@
 import { create } from "zustand";
 import { serviceOrderService, ServiceOrder, ServiceProduct, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { ServiceType } from "@/types";
+import { useLocationStore } from "@/store/useLocationStore";
 
 type LoadState = "idle" | "loading" | "loaded" | "error";
+
+// Keep catalog navigation fast while allowing edits made in Admin to appear
+// in an already-open Customer app without requiring an app restart.
+const PRODUCT_CACHE_TTL_MS = 30_000;
 
 type ServiceHomeState = {
   products: Partial<Record<ServiceType, ServiceProduct[]>>;
   productCategories: Partial<Record<ServiceType, ServiceProductCategory[]>>;
   productsState: Partial<Record<ServiceType, LoadState>>;
   productsError: Partial<Record<ServiceType, string>>;
+  productsLoadedAt: Partial<Record<ServiceType, number>>;
+  productsScopeKey: Partial<Record<ServiceType, string>>;
   loadProducts: (service: ServiceType, force?: boolean) => Promise<void>;
 
   // Subcategory-scoped products: fetched server-side per (service, category),
@@ -18,6 +25,8 @@ type ServiceHomeState = {
   categoryProducts: Partial<Record<ServiceType, Record<string, ServiceProduct[]>>>;
   categoryProductsState: Partial<Record<ServiceType, Record<string, LoadState>>>;
   categoryProductsError: Partial<Record<ServiceType, Record<string, string>>>;
+  categoryProductsLoadedAt: Partial<Record<ServiceType, Record<string, number>>>;
+  categoryProductsScopeKey: Partial<Record<ServiceType, Record<string, string>>>;
   loadCategoryProducts: (service: ServiceType, categoryKey: string, force?: boolean) => Promise<void>;
 
   quantity: Partial<Record<ServiceType, Record<string, number>>>;
@@ -39,19 +48,35 @@ export const useServiceHomeStore = create<ServiceHomeState>((set, get) => ({
   productCategories: {},
   productsState: {},
   productsError: {},
+  productsLoadedAt: {},
+  productsScopeKey: {},
   loadProducts: async (service, force = false) => {
-    if (get().productsState[service] === "loaded" && !force) return;
+    // Several home sections share the same service catalog. They can mount in
+    // the same render pass, so do not start duplicate requests while the first
+    // one is still loading.
+    const state = get();
+    const location = useLocationStore.getState().selected;
+    const scopeKey = `${Number(location?.latitude ?? NaN).toFixed(5)}|${Number(location?.longitude ?? NaN).toFixed(5)}|${location?.pincode ?? ""}`;
+    const scopeChanged = state.productsScopeKey[service] !== undefined && state.productsScopeKey[service] !== scopeKey;
+    const loadedAt = state.productsLoadedAt[service] ?? 0;
+    const fresh = Date.now() - loadedAt < PRODUCT_CACHE_TTL_MS;
+    if (!force && !scopeChanged && (state.productsState[service] === "loading" || (state.productsState[service] === "loaded" && fresh))) return;
     set({ productsState: { ...get().productsState, [service]: "loading" } });
     try {
       const [rows, categories] = await Promise.all([
         serviceOrderService.products(service),
         serviceOrderService.productCategories(service).catch(() => []),
       ]);
+      const latestLocation = useLocationStore.getState().selected;
+      const latestScopeKey = `${Number(latestLocation?.latitude ?? NaN).toFixed(5)}|${Number(latestLocation?.longitude ?? NaN).toFixed(5)}|${latestLocation?.pincode ?? ""}`;
+      if (latestScopeKey !== scopeKey) return;
       set({
         products: { ...get().products, [service]: rows },
         productCategories: { ...get().productCategories, [service]: categories },
         productsState: { ...get().productsState, [service]: "loaded" },
         productsError: { ...get().productsError, [service]: undefined },
+        productsLoadedAt: { ...get().productsLoadedAt, [service]: Date.now() },
+        productsScopeKey: { ...get().productsScopeKey, [service]: scopeKey },
       });
     } catch (e) {
       set({
@@ -64,9 +89,19 @@ export const useServiceHomeStore = create<ServiceHomeState>((set, get) => ({
   categoryProducts: {},
   categoryProductsState: {},
   categoryProductsError: {},
+  categoryProductsLoadedAt: {},
+  categoryProductsScopeKey: {},
   loadCategoryProducts: async (service, categoryKey, force = false) => {
-    const ready = get().categoryProductsState[service]?.[categoryKey] === "loaded";
-    if (ready && !force) return;
+    const state = get();
+    const location = useLocationStore.getState().selected;
+    const scopeKey = `${Number(location?.latitude ?? NaN).toFixed(5)}|${Number(location?.longitude ?? NaN).toFixed(5)}|${location?.pincode ?? ""}`;
+    const scopeChanged = state.categoryProductsScopeKey[service]?.[categoryKey] !== undefined
+      && state.categoryProductsScopeKey[service]?.[categoryKey] !== scopeKey;
+    const ready = state.categoryProductsState[service]?.[categoryKey] === "loaded";
+    const loading = state.categoryProductsState[service]?.[categoryKey] === "loading";
+    const loadedAt = state.categoryProductsLoadedAt[service]?.[categoryKey] ?? 0;
+    const fresh = Date.now() - loadedAt < PRODUCT_CACHE_TTL_MS;
+    if (!force && !scopeChanged && (loading || (ready && fresh))) return;
     set({
       categoryProductsState: {
         ...get().categoryProductsState,
@@ -75,6 +110,9 @@ export const useServiceHomeStore = create<ServiceHomeState>((set, get) => ({
     });
     try {
       const rows = await serviceOrderService.products(service, { category: categoryKey });
+      const latestLocation = useLocationStore.getState().selected;
+      const latestScopeKey = `${Number(latestLocation?.latitude ?? NaN).toFixed(5)}|${Number(latestLocation?.longitude ?? NaN).toFixed(5)}|${latestLocation?.pincode ?? ""}`;
+      if (latestScopeKey !== scopeKey) return;
       set({
         categoryProducts: {
           ...get().categoryProducts,
@@ -87,6 +125,14 @@ export const useServiceHomeStore = create<ServiceHomeState>((set, get) => ({
         categoryProductsError: {
           ...get().categoryProductsError,
           [service]: { ...(get().categoryProductsError[service] ?? {}), [categoryKey]: undefined },
+        },
+        categoryProductsLoadedAt: {
+          ...get().categoryProductsLoadedAt,
+          [service]: { ...(get().categoryProductsLoadedAt[service] ?? {}), [categoryKey]: Date.now() },
+        },
+        categoryProductsScopeKey: {
+          ...get().categoryProductsScopeKey,
+          [service]: { ...(get().categoryProductsScopeKey[service] ?? {}), [categoryKey]: scopeKey },
         },
       });
     } catch (e) {

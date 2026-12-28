@@ -1,4 +1,3 @@
-import { apiGet } from "@/services/apiClient";
 import { apiGetForService } from "@/services/ServiceabilityService";
 import { CartLineItem, Coupon, ServiceType } from "@/types";
 
@@ -9,10 +8,8 @@ export type CouponValidationResult =
 // Coupons are defined in the database and fetched at runtime. Validation still
 // runs client-side for instant feedback, but the authoritative check belongs on
 // the server once order creation moves to the backend.
-export async function fetchCoupons(service?: ServiceType): Promise<Coupon[]> {
-  const data = service
-    ? await apiGetForService<{ coupons: Coupon[] }>(service, "/api/v1/catalog/coupons")
-    : await apiGet<{ coupons: Coupon[] }>("/api/v1/catalog/coupons");
+export async function fetchCoupons(service: ServiceType): Promise<Coupon[]> {
+  const data = await apiGetForService<{ coupons: Coupon[] }>(service, "/api/v1/catalog/coupons");
   return data.coupons;
 }
 

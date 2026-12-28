@@ -54,8 +54,8 @@ module.exports = ({ config }) => {
     };
   }
 
-  // Register the validation plugin so release builds without a Maps key
-  // fail fast at prebuild instead of shipping a blank map.
+  // Keep the optional Maps-key plugin registered. The app's Leaflet picker
+  // works without Google Maps; a real key is injected only when supplied.
   const plugins = expo.plugins || [];
   if (!plugins.some((p) => (Array.isArray(p) ? p[0] : p) === "./plugins/withGoogleMapsValidation")) {
     plugins.push("./plugins/withGoogleMapsValidation");

@@ -54,6 +54,10 @@ export function PublishedHomepageSections({ service, components }: Props) {
 
   return (
     <View style={styles.feed}>
+      {/* A published page from an older Admin revision may contain products
+          and restaurants but no BANNERS section. Keep the active service
+          promotions visible instead of silently removing the carousel. */}
+      {!hasBanner ? <HomeBannerCarousel /> : null}
       {!hasBanner && showVegCombo ? <VegetableComboEntry /> : null}
       {supported.map((component, index) => {
         const title = component.title?.trim();
@@ -63,7 +67,7 @@ export function PublishedHomepageSections({ service, components }: Props) {
           return (
             <View key={`banners-${index}`}>
               {title ? <SectionHeader title={title} /> : null}
-              <HomeBannerCarousel bannerIds={bannerIds} allowFallback={false} />
+              <HomeBannerCarousel bannerIds={bannerIds} />
               {showVegCombo && index === firstBannerIndex ? <VegetableComboEntry /> : null}
             </View>
           );

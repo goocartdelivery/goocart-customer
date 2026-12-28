@@ -76,11 +76,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     // could return an order marked paid without launching Checkout.
     if (input.paymentMethod !== "COD" && !savedProof && !data.paymentRequired) {
       throw new Error(data.order
-        ? "The server returned an order without starting secure payment. No online order was confirmed. Please try again or contact support."
-        : "The server didn't start a Razorpay payment session. Please try again or contact support.");
+        ? "Secure payment could not be started, so no online order was confirmed. Please try again or contact support."
+        : "Secure Razorpay payment could not be started. Please try again or contact support.");
     }
     if (data.paymentRequired) {
-      if (input.paymentMethod === "COD") throw new Error("The server requested online payment for a cash-on-delivery order. Please try again.");
+      if (input.paymentMethod === "COD") throw new Error("This order needs online payment instead of cash on delivery. Please try again.");
       if (!data.payment) throw new Error("Secure payment could not start. Please try again or contact support.");
       const proof = await openRazorpayCheckout(data.payment, input.paymentMethod, `Food order from Goocart`, input.paymentPrefill);
       saveRazorpayProof(proofKey, proof);
@@ -90,9 +90,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       }, headers);
       if (data.paymentRequired) throw new Error("Razorpay returned you to payment instead of confirming the order. Please retry payment from checkout.");
     }
-    if (!data.order) throw new Error("The server did not confirm your order after payment.");
+    if (!data.order) throw new Error("Your order was not confirmed after payment.");
     if (input.paymentMethod !== "COD" && data.order.paymentStatus !== "PAID") {
-      throw new Error("Your order wasn't marked paid by the server. Please contact support before paying again.");
+      throw new Error("Your payment is still being verified. Please contact support before paying again.");
     }
     if (data.order.paymentMethod !== input.paymentMethod) {
       throw new Error("The confirmed order's payment method doesn't match your selection. Please contact support.");

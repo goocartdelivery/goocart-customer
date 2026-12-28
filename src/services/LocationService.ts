@@ -1,4 +1,5 @@
 import * as Location from "expo-location";
+import { Platform } from "react-native";
 import { reverseGeocodeDetailed } from "@/services/PlacesService";
 import { formatReadableAddress } from "@/utils/locationAddress";
 
@@ -115,6 +116,41 @@ class ForegroundLocationService implements LocationServiceInterface {
     ]);
   }
 
+  private async getBrowserCoordinates(): Promise<
+    | { state: "success"; latitude: number; longitude: number }
+    | { state: "timeout" | "unavailable" }
+  > {
+    const geolocation = typeof navigator !== "undefined" ? navigator.geolocation : undefined;
+    if (!geolocation) return { state: "unavailable" };
+
+    return new Promise((resolve) => {
+      let finished = false;
+      const finish = (result: { state: "success"; latitude: number; longitude: number } | { state: "timeout" | "unavailable" }) => {
+        if (finished) return;
+        finished = true;
+        resolve(result);
+      };
+      const timeout = setTimeout(() => finish({ state: "timeout" }), ForegroundLocationService.FIX_TIMEOUT_MS);
+
+      geolocation.getCurrentPosition(
+        (position) => {
+          clearTimeout(timeout);
+          const { latitude, longitude } = position.coords;
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+            finish({ state: "unavailable" });
+            return;
+          }
+          finish({ state: "success", latitude, longitude });
+        },
+        (error) => {
+          clearTimeout(timeout);
+          finish({ state: error.code === 3 ? "timeout" : "unavailable" });
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: ForegroundLocationService.FIX_TIMEOUT_MS },
+      );
+    });
+  }
+
   async getCurrentLocation(): Promise<ResolvedLocation | null> {
     try {
       const granted = await this.requestPermission();
@@ -138,6 +174,12 @@ class ForegroundLocationService implements LocationServiceInterface {
     | { state: "services-disabled" | "timeout" | "unavailable" }
   > {
     try {
+      // Expo Location delegates to the browser on web, but its permission
+      // state can remain denied even when the browser can request GPS access.
+      // Use the browser API directly for the local web preview while keeping
+      // the native high-accuracy implementation below for Android/iOS.
+      if (Platform.OS === "web") return this.getBrowserCoordinates();
+
       const servicesEnabled = await Location.hasServicesEnabledAsync();
       if (!servicesEnabled) return { state: "services-disabled" };
 
@@ -206,6 +248,10 @@ export type PermissionOutcome = "granted" | "denied" | "permanently-denied";
 // a silent null. The welcome flow deliberately does NOT use this — it never
 // re-prompts on its own.
 export async function ensureForegroundPermission(service: LocationServiceInterface = locationService): Promise<PermissionOutcome> {
+  // The browser owns web geolocation permissions and prompts from
+  // getCurrentPosition. Do not block that prompt behind Expo's native-only
+  // permission state.
+  if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.geolocation) return "granted";
   if (await service.hasPermission()) return "granted";
   if (await service.requestPermission()) return "granted";
   return (await service.canAskAgain()) ? "denied" : "permanently-denied";

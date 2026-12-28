@@ -2,7 +2,7 @@ import type { HomeCategory } from "@/constants/serviceHome";
 import type { ServiceProduct, ServiceProductCategory } from "@/services/ServiceOrderService";
 
 function categoryKey(value: string): string {
-  return value.trim().toLowerCase().replace(/[_\s]+/g, "-");
+  return value.trim().replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[_\s-]+/g, "-");
 }
 
 export function formatProductCategoryLabel(value: string): string {
@@ -41,7 +41,10 @@ export function productCategoriesFromProducts(
     liveCategories.set(normalizedKey, {
       key,
       label: template?.label ?? formatProductCategoryLabel(key),
-      imageUrl: product.imageUrl || undefined,
+      // A category tile should use its category artwork, not an arbitrary
+      // first product (which can be unrelated or have a poor thumbnail).
+      imageUrl: template ? undefined : product.imageUrl || undefined,
+      image: template?.image,
       emoji: template?.emoji ?? "🛒",
       accent: template?.accent ?? "#F4F4F5",
       keywords: [key],
@@ -58,7 +61,8 @@ export function productCategoriesFromProducts(
       return {
         key,
         label: category.label || template?.label || formatProductCategoryLabel(key),
-        imageUrl: category.imageUrl || productImage || undefined,
+        imageUrl: category.imageUrl || (template ? undefined : productImage) || undefined,
+        image: category.imageUrl ? undefined : template?.image,
         emoji: template?.emoji ?? "🛒",
         accent: template?.accent ?? "#F4F4F5",
         keywords: [key],

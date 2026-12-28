@@ -32,6 +32,10 @@ export type CustomerUser = {
 export type MenuCategory = {
   id: string;
   name: string;
+  /** Optional category artwork supplied by the catalog service. */
+  imageUrl?: string | null;
+  /** Populated client-side when the same menu category is found at multiple restaurants. */
+  restaurantIds?: string[];
 };
 
 export type FoodVariant = {

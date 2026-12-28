@@ -7,7 +7,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { EmptyState } from "@/components/EmptyState";
 import { RemoteImage } from "@/components/RemoteImage";
 import { TrackingMap } from "@/components/TrackingMap";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { BillDetails } from "@/orders/BillDetails";
 import { StatusStepper } from "@/orders/StatusStepper";
 import { CancelOrderSheet } from "@/orders/CancelOrderSheet";
@@ -80,13 +80,7 @@ export default function OrderDetailsScreen() {
         {notFound ? (
           <EmptyState icon="alert" title="Order not found" copy="This order could not be found." />
         ) : (
-          <ScrollView contentContainerStyle={styles.loading}>
-            <SkeletonBlock width="60%" height={26} />
-            <SkeletonBlock width="40%" height={14} style={{ marginTop: 8 }} />
-            <SkeletonBlock width="100%" height={220} style={{ marginTop: 20, borderRadius: 12 }} />
-            <SkeletonBlock width="100%" height={120} style={{ marginTop: 20, borderRadius: 12 }} />
-            <SkeletonBlock width="100%" height={160} style={{ marginTop: 20, borderRadius: 12 }} />
-          </ScrollView>
+          <View style={styles.loading}><GooCartLoader compact label="Loading your order…" /></View>
         )}
       </SafeAreaView>
     );

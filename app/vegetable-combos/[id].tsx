@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { RemoteImage } from "@/components/RemoteImage";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { fetchVegetableComboOffer, VegetableComboOffer } from "@/services/ComboOfferService";
@@ -87,7 +88,7 @@ export default function VegetableComboDetailScreen() {
     });
     const commit = () => {
       addComboOffer(offer.id, offer.maxItems, offer.comboPrice, lines);
-      Alert.alert("Combo added", `${offer.title} is in your store cart. The server will recheck stock and price at checkout.`, [
+      Alert.alert("Combo added", `${offer.title} is in your store cart. Stock and price will be checked again at checkout.`, [
         { text: "Keep browsing", style: "cancel" },
         { text: "View cart", onPress: () => router.push("/(tabs)/cart") },
       ]);
@@ -103,7 +104,7 @@ export default function VegetableComboDetailScreen() {
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScreenHeader title={offer?.title ?? "Vegetable combo"} subtitle={offer ? `Choose ${offer.maxItems} vegetables` : undefined} />
       {loading ? (
-        <View style={styles.center}><View style={styles.skeleton} /><View style={styles.skeletonRow} /><View style={styles.skeletonRow} /></View>
+        <View style={styles.center}><GooCartLoader compact label="Loading this vegetable combo…" /></View>
       ) : error || !offer ? (
         <View style={styles.center}>
           <Text style={styles.errorTitle}>Combo unavailable</Text>

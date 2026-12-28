@@ -1,4 +1,4 @@
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
@@ -9,6 +9,22 @@ import { apiPost } from "@/services/apiClient";
 
 const LAST_TOKEN_KEY = "goocart.customer.push.token.v1";
 const APP_TYPE = "customer";
+let registrationInFlight: Promise<void> | null = null;
+let lastRegistrationAt = 0;
+
+function easProjectId(): string | null {
+  const constants = Constants as unknown as {
+    expoConfig?: { extra?: { eas?: { projectId?: string } } };
+    easConfig?: { projectId?: string };
+    manifest2?: { extra?: { eas?: { projectId?: string } } };
+  };
+  return constants.expoConfig?.extra?.eas?.projectId
+    ?? constants.easConfig?.projectId
+    ?? constants.manifest2?.extra?.eas?.projectId
+    ?? null;
+}
+
+const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -23,41 +39,78 @@ Notifications.setNotificationHandler({
 /** Registers the signed-in customer's device token with the backend so it
  * can send order and offer alerts through Expo push notifications. */
 export async function registerForPushNotifications(): Promise<void> {
-  try {
-    if (!Device.isDevice) return; // simulators/emulators cannot receive push
+  if (registrationInFlight) return registrationInFlight;
+  registrationInFlight = (async () => {
+    try {
+      if (!Device.isDevice) return; // simulators/emulators cannot receive push
 
-    const projectId = (Constants.expoConfig?.extra as any)?.eas?.projectId;
-    if (!projectId) {
-      console.log("[push] Skipping registration — no EAS projectId configured. Run `eas init` to enable push notifications.");
-      return;
+      const projectId = easProjectId();
+      if (!projectId) {
+        console.log("[push] Skipping registration — no EAS project ID is available in this build.");
+        return;
+      }
+
+      const { status: existing } = await Notifications.getPermissionsAsync();
+      let status = existing;
+      if (status !== "granted") {
+        const result = await Notifications.requestPermissionsAsync();
+        status = result.status;
+      }
+      if (status !== "granted") {
+        console.log("[push] Notification permission was not granted.");
+        return;
+      }
+
+      if (Platform.OS === "android") {
+        await Notifications.setNotificationChannelAsync("default", { name: "default", importance: Notifications.AndroidImportance.DEFAULT, sound: "default" });
+        await Notifications.setNotificationChannelAsync("promotions", {
+          name: "Promotions",
+          description: "Discounts, new offers, and campaign updates from GooCart.",
+          importance: Notifications.AndroidImportance.DEFAULT,
+          sound: "default",
+          vibrationPattern: [0, 250, 200, 250],
+          lightColor: "#FF6B35",
+        });
+      }
+
+      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+      let lastError: unknown;
+      // A cold-start registration can race the first authenticated request on
+      // a slow network. Retry the backend registration without asking the user
+      // for permission again.
+      for (const delay of [0, 1000, 3000]) {
+        if (delay) await wait(delay);
+        try {
+          await apiPost("/api/v1/notifications/register-device", { token, platform: Platform.OS, appType: APP_TYPE });
+          await AsyncStorage.setItem(LAST_TOKEN_KEY, token);
+          lastRegistrationAt = Date.now();
+          return;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError;
+    } catch (e) {
+      console.log("[push] Registration failed (non-fatal):", e instanceof Error ? e.message : e);
+    } finally {
+      registrationInFlight = null;
     }
+  })();
+  return registrationInFlight;
+}
 
-    const { status: existing } = await Notifications.getPermissionsAsync();
-    let status = existing;
-    if (status !== "granted") {
-      const result = await Notifications.requestPermissionsAsync();
-      status = result.status;
-    }
-    if (status !== "granted") return;
-
-    if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", { name: "default", importance: Notifications.AndroidImportance.DEFAULT });
-      await Notifications.setNotificationChannelAsync("promotions", {
-        name: "Promotions",
-        description: "Discounts, new offers, and campaign updates from GooCart.",
-        importance: Notifications.AndroidImportance.DEFAULT,
-        sound: "default",
-        vibrationPattern: [0, 250, 200, 250],
-        lightColor: "#FF6B35",
-      });
-    }
-
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    await apiPost("/api/v1/notifications/register-device", { token, platform: Platform.OS, appType: APP_TYPE });
-    await AsyncStorage.setItem(LAST_TOKEN_KEY, token);
-  } catch (e) {
-    console.log("[push] Registration failed (non-fatal):", e instanceof Error ? e.message : e);
-  }
+/** Re-register after a foreground resume. This repairs tokens after a user
+ * restores notification permission or the backend/device record was removed. */
+export function initPushRegistration(isSignedIn: () => boolean): () => void {
+  if (Platform.OS === "web") return () => {};
+  const attempt = () => {
+    if (!isSignedIn() || Date.now() - lastRegistrationAt < 30_000) return;
+    void registerForPushNotifications();
+  };
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "active") attempt();
+  });
+  return () => subscription.remove();
 }
 
 /** Called on logout so a signed-out device stops receiving this account's pushes. */

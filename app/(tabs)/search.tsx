@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { VegBadge } from "@/components/VegBadge";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
-import { SearchResultsSkeleton } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { colors, radius, spacing, typography } from "@/theme";
 import { restaurantService, type SearchResult } from "@/services/RestaurantService";
 import { trackBehavior, trackSearch, serviceToRecCategory } from "@/services/RecommendationService";
@@ -21,7 +21,7 @@ const EMPTY_RESULTS: SearchResult = { restaurants: [], items: [] };
 
 export default function SearchScreen() {
   const location = useLocationStore((s) => s.selected);
-  const { service, category } = useLocalSearchParams<{ service?: ServiceType; category?: string }>();
+  const { service, category, categoryLabel } = useLocalSearchParams<{ service?: ServiceType; category?: string; categoryLabel?: string }>();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,8 +44,61 @@ export default function SearchScreen() {
     const row = foodCategories.find((candidate) => candidate.key === category);
     return row
       ? { key: row.key, label: row.label, imageUrl: row.imageUrl || undefined, keywords: [row.key, row.label] }
-      : { key: category, label: category, keywords: [category] };
-  }, [category, foodCategories]);
+      : { key: category, label: categoryLabel || category, keywords: [categoryLabel || category, category] };
+  }, [category, categoryLabel, foodCategories]);
+
+  // The dedicated search endpoint is preferred. If an older backend does not
+  // expose it (or a browser proxy temporarily blocks it), fall back to the
+  // live restaurant catalog and a small number of restaurant menus so search
+  // still returns useful restaurants and dishes.
+  const searchWithFallback = useCallback(async (term: string): Promise<SearchResult> => {
+    try {
+      return await restaurantService.searchFood(term, location?.latitude, location?.longitude);
+    } catch (primaryError) {
+      try {
+        const searchedRestaurants = await restaurantService.listRestaurants({
+          search: term,
+          latitude: location?.latitude,
+          longitude: location?.longitude,
+        });
+        const normalized = term.toLowerCase();
+        // Some older catalog deployments search only restaurant names. If
+        // that returns nothing, load the nearby restaurant list once and
+        // search their menus locally as well.
+        const restaurants = searchedRestaurants.length > 0
+          ? searchedRestaurants
+          : await restaurantService.listRestaurants({ latitude: location?.latitude, longitude: location?.longitude });
+        const matchingRestaurants = restaurants.filter((restaurant) =>
+          restaurant.name.toLowerCase().includes(normalized)
+          || restaurant.cuisines.some((cuisine) => cuisine.toLowerCase().includes(normalized)),
+        );
+        const menuCandidates = matchingRestaurants.length > 0 ? matchingRestaurants : restaurants;
+        const menuResults = await Promise.allSettled(
+          menuCandidates.slice(0, 6).map((restaurant) => restaurantService.getRestaurantWithMenu(restaurant.id)),
+        );
+        const items = menuResults.flatMap((result) => {
+          if (result.status !== "fulfilled" || !result.value) return [];
+          return result.value.items
+            .filter((item) => item.available && item.name.toLowerCase().includes(normalized))
+            .map((item) => ({
+              id: item.id,
+              restaurantId: item.restaurantId,
+              restaurantName: result.value!.restaurant.name,
+              name: item.name,
+              price: item.price,
+              veg: item.veg,
+              imageUrl: item.imageUrl,
+            }));
+        });
+        if (matchingRestaurants.length > 0 || items.length > 0) {
+          return { restaurants: matchingRestaurants, items };
+        }
+      } catch {
+        // Re-throw the original search error below for a useful message.
+      }
+      throw primaryError;
+    }
+  }, [location?.latitude, location?.longitude]);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,8 +134,7 @@ export default function SearchScreen() {
     setError(null);
 
     const timer = setTimeout(() => {
-      restaurantService
-        .searchFood(term, location?.latitude, location?.longitude)
+      searchWithFallback(term)
         .then((r) => {
           if (cancelled) return;
           setResults(filterSearchByCategory(r, selectedCategory));
@@ -104,7 +156,7 @@ export default function SearchScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, selectedCategory, service, location?.latitude, location?.longitude]);
+  }, [query, selectedCategory, service, searchWithFallback]);
 
   const commitRecentSearch = useCallback(() => {
     const term = query.trim();
@@ -194,7 +246,7 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          {showSkeleton ? <SearchResultsSkeleton /> : null}
+          {showSkeleton ? <View style={styles.searchLoader}><GooCartLoader compact label="Searching Goocart…" /></View> : null}
 
           {showError ? (
             <EmptyState icon="alert" title="Couldn't search right now" copy={error ?? "Check your connection and try again."} />
@@ -285,6 +337,7 @@ const styles = StyleSheet.create({
   },
   searchFlex: { flex: 1, minWidth: 0 },
   body: { flexGrow: 1, padding: spacing.xl, paddingTop: 0 },
+  searchLoader: { alignItems: "center", paddingVertical: spacing.xl },
   recentSection: { marginBottom: 0 },
   sectionHeader: {
     flexDirection: "row",

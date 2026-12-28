@@ -85,6 +85,10 @@ const resolved = resolve();
 export const API_URL = resolved.url;
 export const apiConfigError = resolved.error;
 export const API_TIMEOUT_MS = 12000;
+// Catalog reads can be slower than ordinary API calls while the production
+// database/cache warms up. Keep the normal request timeout short, but allow
+// the restaurant and menu catalog enough time to return live data.
+export const API_CATALOG_TIMEOUT_MS = 60000;
 
 // Whether React Native Maps can actually render on this device/build.
 // Android maps and PROVIDER_GOOGLE always need a real, restricted Google Maps

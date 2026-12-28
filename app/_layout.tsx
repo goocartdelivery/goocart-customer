@@ -14,10 +14,13 @@ import { useCatalogStore } from "@/store/useCatalogStore";
 import { usePricingStore } from "@/store/usePricingStore";
 import { useCartStore } from "@/store/useCartStore";
 import { useStoreCartStore } from "@/store/useStoreCartStore";
-import { initNotificationDeepLinking } from "@/services/PushService";
+import { initNotificationDeepLinking, initPushRegistration } from "@/services/PushService";
 import { ProductDetailSheet } from "@/components/home/ProductDetailSheet";
 import { LocationRequiredSheet } from "@/components/LocationRequiredSheet";
 import { AppStickyCartBar } from "@/components/AppStickyCartBar";
+import { initializeSmartStorage } from "@/services/SmartStorageService";
+import { clearPendingFresh365Subscription } from "@/services/Fresh365Service";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 
 export default function RootLayout() {
   const activeService = useActiveServiceStore((state) => state.active);
@@ -34,11 +37,21 @@ export default function RootLayout() {
     void usePricingStore.getState().load();
     void useCartStore.getState().hydrate();
     void useStoreCartStore.getState().hydrate();
+    void initializeSmartStorage();
+    // Old onboarding builds stored a payment ID locally. Membership status is
+    // now read from the signed-in account, so discard obsolete route state on
+    // startup and prevent checkout from opening for a different subscription.
+    void clearPendingFresh365Subscription();
     // Silent, non-blocking location refresh for returning users: shows the
     // cached location immediately and updates "Delivering to" in the
     // background when they've moved. No permission prompt, never errors.
     void useLocationStore.getState().refreshCurrentLocation();
-    return initNotificationDeepLinking();
+    const stopNotificationDeepLinks = initNotificationDeepLinking();
+    const stopPushRegistration = initPushRegistration(() => Boolean(useAuthStore.getState().user));
+    return () => {
+      stopNotificationDeepLinks();
+      stopPushRegistration();
+    };
   }, []);
 
   useEffect(() => {
@@ -46,6 +59,7 @@ export default function RootLayout() {
   }, [activeService, selectedLocation?.latitude, selectedLocation?.longitude, selectedLocation?.pincode]);
 
   return (
+    <AppErrorBoundary>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style="dark" />
@@ -60,5 +74,6 @@ export default function RootLayout() {
         <LocationRequiredSheet />
       </SafeAreaProvider>
     </GestureHandlerRootView>
+    </AppErrorBoundary>
   );
 }

@@ -26,6 +26,9 @@ export type HomeCategory = {
   emoji?: string;
   accent?: string;
   keywords: string[];
+  /** Backend menu records that make this Food category actionable. */
+  menuCategoryIds?: string[];
+  menuRestaurantIds?: string[];
 };
 
 export type ServiceBrand = { name: string; emoji: string; color: string; image?: ImageSourcePropType };

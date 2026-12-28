@@ -59,7 +59,6 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     const requestVersion = ++bannerRequestVersion;
     const scopeKey = locationScopeKey(service);
     set({ banners: [], bannersService: service });
-    if (!scopeKey) return;
     try {
       const banners = await fetchBanners(service);
       if (requestVersion !== bannerRequestVersion || locationScopeKey(service) !== scopeKey) return;

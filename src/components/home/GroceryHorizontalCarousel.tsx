@@ -1,7 +1,7 @@
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GrocerySectionHeader } from "@/components/home/GrocerySectionHeader";
 import { GroceryProductCard } from "@/components/home/GroceryProductCard";
-import { SkeletonBlock } from "@/components/SkeletonBlock";
+import { GooCartLoader } from "@/components/GooCartLoader";
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { serviceConfig } from "@/constants/serviceHome";
@@ -34,28 +34,13 @@ export function GroceryHorizontalCarousel({ title, products, loading, accent, on
 
   const usable = Math.min(width, 560) - H_PAD * 2;
   const cardWidth = Math.max(MIN_CARD, Math.min(MAX_CARD, Math.floor((usable - GAP * (VISIBLE_RATIO - 1)) / VISIBLE_RATIO)));
-  const skeletonCount = 3;
   const qtyFor = (id: string) => storeItems.filter((i) => i.productId === id && !i.comboPackId).reduce((sum, i) => sum + i.quantity, 0);
 
   return (
     <View style={styles.wrap}>
       <GrocerySectionHeader title={title} showViewAll={!loading && products.length > 0} onViewAll={onViewAll} />
       {loading ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.hScroll, { paddingHorizontal: H_PAD }]}>
-          {Array.from({ length: skeletonCount }).map((_, i) => (
-            <View key={i} style={[styles.skeletonCard, { width: cardWidth, marginRight: i < skeletonCount - 1 ? GAP : 0 }]}>
-              <SkeletonBlock width="100%" height={cardWidth * 1.15} style={{ borderRadius: 0 }} />
-              <View style={styles.skeletonBody}>
-                <SkeletonBlock width="85%" height={12} />
-                <SkeletonBlock width="55%" height={10} />
-                <View style={styles.skeletonPriceRow}>
-                  <SkeletonBlock width="45%" height={14} />
-                  <SkeletonBlock width="35%" height={22} />
-                </View>
-              </View>
-            </View>
-          ))}
-        </ScrollView>
+        <View style={styles.loader}><GooCartLoader compact label="Loading products…" /></View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.hScroll, { paddingHorizontal: H_PAD, gap: GAP }]}>
           {products.map((p) => {
@@ -84,6 +69,7 @@ export function GroceryHorizontalCarousel({ title, products, loading, accent, on
 
 const styles = StyleSheet.create({
   wrap: { gap: spacing.sm },
+  loader: { alignItems: "center", paddingVertical: spacing.lg },
   hScroll: { paddingVertical: spacing.xs },
   skeletonCard: {
     borderRadius: 12,
