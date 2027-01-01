@@ -2,11 +2,15 @@ import { StyleSheet, Text, View } from "react-native";
 import { Restaurant } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
+import { useLocationStore } from "@/store/useLocationStore";
+import { restaurantDistanceKm } from "@/utils/restaurantDistance";
 
 // Presentational restaurant information block. Only renders fields the backend
 // actually provides; unsupported features are simply omitted. Styled as a
 // floating card that overlaps the rounded hero for a premium look.
 export function RestaurantInfo({ restaurant }: { restaurant: Restaurant }) {
+  const customerLocation = useLocationStore((state) => state.selected);
+  const distanceKm = restaurantDistanceKm(restaurant, customerLocation);
   return (
     <View style={styles.card}>
       {/* Name + dietary tag row */}
@@ -43,7 +47,7 @@ export function RestaurantInfo({ restaurant }: { restaurant: Restaurant }) {
         </View>
         <View style={styles.statChip}>
           <Icon name="bike" size={14} color={colors.primary} />
-          <Text style={styles.statValue}>{restaurant.distanceKm}</Text>
+          <Text style={styles.statValue}>{distanceKm != null ? distanceKm.toFixed(1) : "—"}</Text>
           <Text style={styles.statMeta}>km</Text>
         </View>
       </View>

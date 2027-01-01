@@ -11,11 +11,12 @@ type Props = ViewProps & {
   onAdd: (item: FoodItem) => void;
   onIncrement: (item: FoodItem) => void;
   onDecrement: (item: FoodItem) => void;
+  onReviews?: (item: FoodItem) => void;
 };
 
 // A single menu category group: heading + its items, laid out with FoodItemCard
 // (ADD -> stepper). Reports its vertical offset so the screen can scroll-sync.
-export function MenuSection({ title, items, onLayoutY, quantityFor, onAdd, onIncrement, onDecrement, ...rest }: Props) {
+export function MenuSection({ title, items, onLayoutY, quantityFor, onAdd, onIncrement, onDecrement, onReviews, ...rest }: Props) {
   if (!items.length) return null;
 
   return (
@@ -33,6 +34,7 @@ export function MenuSection({ title, items, onLayoutY, quantityFor, onAdd, onInc
             onAdd={() => onAdd(item)}
             onIncrement={() => onIncrement(item)}
             onDecrement={() => onDecrement(item)}
+            onReviews={onReviews ? () => onReviews(item) : undefined}
           />
         ))}
       </View>

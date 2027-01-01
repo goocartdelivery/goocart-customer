@@ -46,12 +46,15 @@ export function GroceryProductCard({ product, cardWidth, qty, onInc, onDec, onOp
               {desc}
             </Text>
           ) : null}
+          <Text style={[styles.rating, product.rating > 0 ? styles.ratingLive : styles.ratingEmpty]} numberOfLines={1}>
+            {product.rating > 0 ? `★ ${product.rating.toFixed(1)}${product.ratingCount ? ` · ${product.ratingCount} reviews` : ""}` : "No ratings yet"}
+          </Text>
         </Pressable>
         <Text style={[styles.stock, !inStock && styles.soldOut]}>{!inStock ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : "In stock"}</Text>
         <View style={styles.bottomRow}>
           <View style={styles.priceStack}>
             <View style={styles.priceLine}>
-              <Text style={[styles.price, { color: accent }]} numberOfLines={2}>₹{shownPrice}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
+              <Text style={[styles.price, { color: accent }]} numberOfLines={2} ellipsizeMode="tail">₹{shownPrice}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
               {mrp ? <Text style={styles.mrp}>₹{mrp}</Text> : null}
             </View>
             {product.eta ? <Text style={styles.eta}>{product.eta}</Text> : null}
@@ -100,7 +103,7 @@ const styles = StyleSheet.create({
   },
   imageWrap: { width: "100%", aspectRatio: 1.15, backgroundColor: "#F0EBE6" },
   image: { width: "100%", height: "100%" },
-  discountBadge: { position: "absolute", top: 6, left: 6, backgroundColor: "#0E9F6E", borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
+  discountBadge: { position: "absolute", bottom: 6, left: 6, backgroundColor: "#0E9F6E", borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
   discountText: { color: colors.white, fontSize: 9, fontWeight: "900" },
   rxBadge: {
     position: "absolute",
@@ -113,23 +116,27 @@ const styles = StyleSheet.create({
   },
   rxText: { color: colors.white, fontSize: 10, fontWeight: "900", letterSpacing: 0.5 },
   unavailable: { opacity: 0.78 },
-  body: { padding: 10, gap: 2 },
+  body: { flex: 1, padding: 10, gap: 3, minHeight: 154 },
   name: { ...typography.bodyStrong, fontSize: 12.5, lineHeight: 16, fontWeight: "700" },
   desc: { ...typography.caption, fontSize: 10.5, color: colors.muted },
+  rating: { ...typography.caption, fontSize: 10, fontWeight: "700" },
+  ratingLive: { color: DEFAULT_ACCENT },
+  ratingEmpty: { color: colors.muted },
   stock: { ...typography.caption, color: colors.success, fontSize: 10, marginTop: 2 },
   soldOut: { color: colors.error },
   bottomRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-end",
     justifyContent: "space-between",
+    gap: spacing.xs,
     marginTop: spacing.sm,
   },
   priceStack: { flex: 1, minWidth: 0 },
-  priceLine: { flexDirection: "row", alignItems: "baseline", gap: 5 },
-  price: { minWidth: 0, fontSize: 14, lineHeight: 17, fontWeight: "800" },
+  priceLine: { flexDirection: "row", alignItems: "baseline", gap: 5, flexWrap: "wrap" },
+  price: { flexShrink: 1, minWidth: 0, fontSize: 14, lineHeight: 17, fontWeight: "800" },
   mrp: { color: colors.muted, fontSize: 10, textDecorationLine: "line-through" },
   eta: { ...typography.caption, color: colors.muted, fontSize: 9, marginTop: 2 },
-  actionSlot: { flexShrink: 0, height: 28, alignItems: "center", justifyContent: "center" },
+  actionSlot: { flexShrink: 0, minWidth: 58, height: 28, alignItems: "center", justifyContent: "center" },
   addBtn: {
     borderWidth: 1.5,
     paddingHorizontal: 10,

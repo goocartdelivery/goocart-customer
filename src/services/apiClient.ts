@@ -59,12 +59,13 @@ async function request<T>(path: string, init: RequestInit & {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? API_TIMEOUT_MS);
   try {
+    const isMultipart = typeof FormData !== "undefined" && init.body instanceof FormData;
     const response = await fetch(url.toString(), {
       ...init,
       signal: controller.signal,
       headers: {
         accept: "application/json",
-        ...(init.body ? { "content-type": "application/json" } : {}),
+        ...(init.body && !isMultipart ? { "content-type": "application/json" } : {}),
         ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
         ...init.headers,
       },
@@ -113,6 +114,11 @@ export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
 
 export function apiDelete<T>(path: string): Promise<T> {
   return request<T>(path, { method: "DELETE" });
+}
+
+/** Upload multipart form data while preserving the authenticated session. */
+export function apiUpload<T>(path: string, body: FormData): Promise<T> {
+  return request<T>(path, { method: "POST", body });
 }
 
 /**

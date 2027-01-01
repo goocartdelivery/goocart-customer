@@ -14,6 +14,14 @@ export type ResolvedServiceBranch = {
   branchName: string;
   city: string;
   distanceKm: number | null;
+  /** Optional coverage metadata published by the branch configuration. */
+  latitude?: number | null;
+  longitude?: number | null;
+  serviceRadiusKm?: number | null;
+  deliveryRadiusKm?: number | null;
+  radiusKm?: number | null;
+  serviceRadius?: number | null;
+  location?: { latitude?: number | null; longitude?: number | null } | null;
 };
 
 type ServiceabilityResponse = {

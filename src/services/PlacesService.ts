@@ -16,7 +16,9 @@ const PHOTON_REVERSE_URL = PHOTON_URL;
 // a generic "Pinned location" label. No key is required for this read-only
 // reverse lookup.
 const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
+const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
 const DEVICE_GEOCODE_TIMEOUT_MS = 5_000;
+const PLACE_SEARCH_TIMEOUT_MS = 8_000;
 
 function validIndianPincode(value: string | null | undefined): string {
   const candidate = String(value ?? "").trim();
@@ -66,21 +68,125 @@ function serviceAreaBounds(): string {
   return [SERVICE_AREA_CENTER.longitude - lonDelta, SERVICE_AREA_CENTER.latitude - latDelta, SERVICE_AREA_CENTER.longitude + lonDelta, SERVICE_AREA_CENTER.latitude + latDelta].join(",");
 }
 
+type NominatimSearchFeature = {
+  place_id?: number | string;
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+};
+
+async function fetchPlaceJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PLACE_SEARCH_TIMEOUT_MS);
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`Place search returned ${response.status}.`);
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+/** Reliable fallback for devices/networks where the public Photon instance is unavailable. */
+async function searchPlacesNominatim(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim();
+  const request = async (searchQuery: string, bounded: boolean) => {
+    const params = new URLSearchParams({
+      q: searchQuery,
+      format: "jsonv2",
+      addressdetails: "1",
+      limit: "8",
+      countrycodes: "in",
+      "accept-language": "en",
+    });
+    if (bounded) {
+      params.set("viewbox", serviceAreaBounds());
+      params.set("bounded", "1");
+    }
+    const rows = await fetchPlaceJson<NominatimSearchFeature[]>(`${NOMINATIM_SEARCH_URL}?${params.toString()}`, signal);
+    return rows.flatMap((row) => {
+      const latitude = Number(row.lat);
+      const longitude = Number(row.lon);
+      const label = String(row.display_name ?? "").trim();
+      if (!label || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !isInsideServiceArea({ latitude, longitude })) return [];
+      return [{ label, placeId: row.place_id ? String(row.place_id) : undefined, latitude, longitude }];
+    });
+  };
+  const variants = searchQueryVariants(trimmed);
+  const responses = await Promise.allSettled(
+    variants.flatMap((value, index) => [
+      request(value, index === 0),
+      // Contextual queries are especially useful for small local landmarks
+      // whose name is not globally unique in OpenStreetMap.
+      request(`${value}, Jangareddygudem, West Godavari, Andhra Pradesh, India`, false),
+    ]),
+  );
+  return mergePlaceSuggestions(responses.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+}
+
+/** Search variants make local landmarks usable even when OSM has only a short
+ * name or a different spelling (for example “Vidhya Vikas” vs “Vidhya Vikas
+ * School”). Every returned coordinate is still filtered to the service circle.
+ */
+function searchQueryVariants(value: string): string[] {
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  const withoutPunctuation = trimmed.replace(/[.,/\\#]+/g, " ").replace(/\s+/g, " ").trim();
+  const variants = [trimmed, withoutPunctuation];
+  const genericSuffix = /\s+(school|college|hospital|bus\s*stop|road|street|market|temple|church|mosque)$/i;
+  const shortened = withoutPunctuation.replace(genericSuffix, "").trim();
+  if (shortened && shortened !== withoutPunctuation) variants.push(shortened);
+  return [...new Set(variants.filter((item) => item.length >= 3))].slice(0, 3);
+}
+
+function mergePlaceSuggestions(rows: PlaceSuggestion[]): PlaceSuggestion[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (row.latitude == null || row.longitude == null) return false;
+    const key = `${row.latitude.toFixed(5)}:${row.longitude.toFixed(5)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 8);
+}
+
+async function searchPlacesDevice(query: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+  if (signal?.aborted) return [];
+  const variants = searchQueryVariants(query);
+  try {
+    const rows = await Promise.race([
+      Promise.all(variants.map((value) => Location.geocodeAsync(value))).then((groups) => groups.flat()),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("device-search-timeout")), DEVICE_GEOCODE_TIMEOUT_MS)),
+    ]);
+    return mergePlaceSuggestions(rows.flatMap((row) => {
+      const latitude = Number(row.latitude);
+      const longitude = Number(row.longitude);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !isInsideServiceArea({ latitude, longitude })) return [];
+      // Expo's forward geocoder returns coordinates only. Keep the customer's
+      // exact search text as the suggestion label; selecting it immediately
+      // runs the richer reverse geocoder for the full address.
+      const label = query.trim();
+      return [{ label, latitude, longitude }];
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function searchPlaces(query: string, near: { latitude: number; longitude: number } = SERVICE_AREA_CENTER, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim();
   if (trimmed.length < 3) return [];
   try {
-    const request = async (bounded: boolean) => {
-      const params = new URLSearchParams({ q: trimmed, limit: "15", lang: "en", countrycode: "in", lat: String(near.latitude), lon: String(near.longitude), zoom: "15", location_bias_scale: "0.2" });
+    const request = async (searchQuery: string, bounded: boolean) => {
+      const params = new URLSearchParams({ q: searchQuery, limit: "15", lang: "en", countrycode: "in", lat: String(near.latitude), lon: String(near.longitude), zoom: "15", location_bias_scale: "0.2" });
       if (bounded) params.set("bbox", serviceAreaBounds());
-      const res = await fetch(`${PHOTON_URL}/api?${params.toString()}`, { signal, headers: { Accept: "application/json" } });
-      if (!res.ok) throw new Error(`Photon search returned ${res.status}.`);
-      return (await res.json()) as { features?: PhotonFeature[] };
+      return fetchPlaceJson<{ features?: PhotonFeature[] }>(`${PHOTON_URL}/api?${params.toString()}`, signal);
     };
-    // Photon can return no hits for a tight bbox even when a matching local
-    // landmark exists. Retry with location bias only, then keep the same
-    // service-radius filter below so remote places are never selectable.
-    const first = await request(true);
     const mapFeatures = (features: PhotonFeature[]) => features.flatMap((feature) => {
       const coordinates = feature.geometry?.coordinates;
       if (!coordinates || coordinates.length < 2) return [];
@@ -89,19 +195,29 @@ export async function searchPlaces(query: string, near: { latitude: number; long
       if (!label || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !isInsideServiceArea({ latitude, longitude })) return [];
       return [{ label, latitude, longitude }];
     });
-    const boundedResults = mapFeatures(first.features ?? []);
-    if (boundedResults.length) return boundedResults.slice(0, 8);
-    const fallback = await request(false);
-    const seen = new Set<string>();
-    return mapFeatures(fallback.features ?? []).filter((place) => {
-      const key = `${place.latitude.toFixed(5)}:${place.longitude.toFixed(5)}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 8);
+    const variants = searchQueryVariants(trimmed);
+    const responses = await Promise.allSettled(
+      variants.flatMap((value, index) => [
+        request(value, index === 0),
+        request(`${value}, Jangareddygudem`, false),
+      ]),
+    );
+    const photonResults = mergePlaceSuggestions(responses.flatMap((result) =>
+      result.status === "fulfilled" ? mapFeatures(result.value.features ?? []) : [],
+    ));
+    if (photonResults.length) return photonResults;
+    const [nominatim, device] = await Promise.all([
+      searchPlacesNominatim(trimmed, signal).catch(() => [] as PlaceSuggestion[]),
+      searchPlacesDevice(trimmed, signal),
+    ]);
+    return mergePlaceSuggestions([...device, ...nominatim]);
   } catch {
     if (signal?.aborted) return [];
-    throw new Error("Photon place search is unavailable.");
+    try {
+      return await searchPlacesNominatim(trimmed, signal);
+    } catch {
+      throw new Error("Place search is unavailable right now. Check your connection and try again.");
+    }
   }
 }
 

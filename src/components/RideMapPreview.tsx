@@ -39,6 +39,14 @@ function buildPreviewHtml(
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #F3F3F3; }
     .leaflet-control-attribution { font-size: 9px; }
+    .leaflet-control-zoom { border: 0 !important; box-shadow: 0 3px 12px rgba(15,23,42,.18) !important; }
+    .leaflet-control-zoom a { color: #172033 !important; background: #fff !important; border: 0 !important; }
+    .route-marker { background: transparent; border: 0; }
+    .route-marker-bubble { width: 32px; height: 32px; border-radius: 16px; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; color: #fff; font: 900 14px Arial, sans-serif; box-shadow: 0 3px 10px rgba(15,23,42,.35); }
+    .route-marker-label { margin-top: 3px; padding: 2px 6px; border-radius: 8px; background: rgba(255,255,255,.94); color: #172033; font: 700 9px Arial, sans-serif; white-space: nowrap; box-shadow: 0 2px 7px rgba(15,23,42,.16); }
+    .route-legend { position: absolute; z-index: 500; left: 9px; bottom: 24px; padding: 6px 8px; border-radius: 9px; background: rgba(255,255,255,.94); color: #172033; font: 700 9px Arial, sans-serif; box-shadow: 0 2px 9px rgba(15,23,42,.16); }
+    .route-legend-row { display: flex; align-items: center; gap: 5px; line-height: 14px; }
+    .route-legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   </style>
 </head>
 <body>
@@ -52,19 +60,26 @@ function buildPreviewHtml(
     var pickup = L.latLng(${pickup.latitude}, ${pickup.longitude});
     var drop = L.latLng(${drop.latitude}, ${drop.longitude});
     window.trackingMarkers = {};
-    window.trackingMarkers.pickup = L.marker(pickup).addTo(map).bindTooltip(${JSON.stringify(pickupLabel)});
-    window.trackingMarkers.drop = L.marker(drop).addTo(map).bindTooltip(${JSON.stringify(dropLabel)});
-    ${partner ? `window.trackingMarkers.partner = L.marker([${partner.latitude}, ${partner.longitude}], { icon: L.divIcon({ className: 'partner-marker', html: '<div style="background:#ff6b35;border:3px solid white;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 8px #555">🛵</div>', iconSize:[36,36], iconAnchor:[18,18] }) }).addTo(map).bindTooltip('Delivery partner');` : ""}
+    function routeMarker(latLng, letter, color, label) {
+      return L.marker(latLng, { icon: L.divIcon({ className: 'route-marker', html: '<div class="route-marker-bubble" style="background:' + color + '">' + letter + '</div><div class="route-marker-label">' + label + '</div>', iconSize:[120,58], iconAnchor:[60,33] }) }).addTo(map).bindTooltip(label);
+    }
+    window.trackingMarkers.pickup = routeMarker(pickup, 'P', '#0F8A4B', ${JSON.stringify(pickupLabel)});
+    window.trackingMarkers.drop = routeMarker(drop, 'D', '#FF6B35', ${JSON.stringify(dropLabel)});
+    ${partner ? `window.trackingMarkers.partner = routeMarker([${partner.latitude}, ${partner.longitude}], 'R', '#3159B8', 'Delivery partner');` : ""}
     L.polyline([pickup, drop], { color: '#FF6B35', weight: 3, opacity: 0.9, dashArray: '7 7' }).addTo(map);
     var fitPoints = [pickup, drop];
     ${partner ? `fitPoints.push(L.latLng(${partner.latitude}, ${partner.longitude}));` : ""}
+    var legend = document.createElement('div');
+    legend.className = 'route-legend';
+    legend.innerHTML = '<div class="route-legend-row"><span class="route-legend-dot" style="background:#0F8A4B"></span>Pickup</div><div class="route-legend-row"><span class="route-legend-dot" style="background:#FF6B35"></span>Drop-off</div>${partner ? `<div class="route-legend-row"><span class="route-legend-dot" style="background:#3159B8"></span>Rider</div>` : ""}';
+    document.getElementById('map').appendChild(legend);
     map.fitBounds(L.latLngBounds(fitPoints).pad(0.35));
     if (map.getZoom() > ${zoom + 2}) map.setZoom(${zoom + 2});
     map.setView([${midLat}, ${midLng}], map.getZoom());
     window.updateTrackingMarker = function(key, lat, lng) {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       if (!window.trackingMarkers[key]) {
-        window.trackingMarkers[key] = L.marker([lat, lng], { icon: L.divIcon({ className: 'partner-marker', html: '<div style="background:#ff6b35;border:3px solid white;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 8px #555">🛵</div>', iconSize:[36,36], iconAnchor:[18,18] }) }).addTo(map).bindTooltip('Delivery partner');
+        window.trackingMarkers[key] = routeMarker([lat, lng], 'R', '#3159B8', 'Delivery partner');
       } else { window.trackingMarkers[key].setLatLng([lat, lng]); }
       ${followPartner ? "map.panTo([lat, lng], { animate: true, duration: 0.8 });" : ""}
     };

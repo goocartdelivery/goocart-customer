@@ -62,11 +62,18 @@ export async function registerForPushNotifications(): Promise<void> {
       }
 
       if (Platform.OS === "android") {
-        await Notifications.setNotificationChannelAsync("default", { name: "default", importance: Notifications.AndroidImportance.DEFAULT, sound: "default" });
+        await Notifications.setNotificationChannelAsync("default", {
+          name: "GooCart updates",
+          importance: Notifications.AndroidImportance.HIGH,
+          sound: "default",
+          enableVibrate: true,
+          vibrationPattern: [0, 250, 200, 250],
+          lightColor: "#FF6B35",
+        });
         await Notifications.setNotificationChannelAsync("promotions", {
           name: "Promotions",
           description: "Discounts, new offers, and campaign updates from GooCart.",
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: Notifications.AndroidImportance.HIGH,
           sound: "default",
           vibrationPattern: [0, 250, 200, 250],
           lightColor: "#FF6B35",
@@ -110,6 +117,11 @@ export function initPushRegistration(isSignedIn: () => boolean): () => void {
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "active") attempt();
   });
+  // A cold start is already active.  Do not wait for the first background /
+  // foreground transition; users commonly open the app once and expect the
+  // device to be registered immediately.  Auth hydration also calls the
+  // registration function, so the in-flight guard keeps this safe.
+  attempt();
   return () => subscription.remove();
 }
 

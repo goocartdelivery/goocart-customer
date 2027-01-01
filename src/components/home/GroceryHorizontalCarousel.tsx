@@ -7,6 +7,7 @@ import { storeProductRef, useStoreCartStore } from "@/store/useStoreCartStore";
 import { serviceConfig } from "@/constants/serviceHome";
 import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { spacing } from "@/theme";
+import { hasCustomerQuantityChoices } from "@/utils/productQuantity";
 
 type Props = {
   title: string;
@@ -54,7 +55,7 @@ export function GroceryHorizontalCarousel({ title, products, loading, accent, on
                 qty={qty}
                 accent={groceryAccent}
                 onOpen={() => openProduct(p)}
-                onInc={() => p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
+                onInc={() => hasCustomerQuantityChoices(p) ? openProduct(p) : addItem(storeProductRef(p))}
                 onDec={() => {
                   if (line) updateQty(line.lineId, -1);
                 }}

@@ -18,11 +18,12 @@ import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/us
 import { useProductDetailStore } from "@/store/useProductDetailStore";
 import { ServiceType } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
+import { hasCustomerQuantityChoices } from "@/utils/productQuantity";
 
 const API_KEY:Record<ServiceType,string>={FOOD:"FOOD",GROCERY:"GROCERY",VEGETABLES:"VEGETABLES",MART:"MART",MEDICINE:"MEDICINE",MEAT:"MEAT",BIKE_TAXI:"BIKE_TAXI",PARCEL:"PARCEL"};
 
 export default function ServiceScreen(){
-  const {type,couponCode:couponCodeParam}=useLocalSearchParams<{type:ServiceType;couponCode?:string|string[]}>();
+  const {type,couponCode:couponCodeParam,search:searchParam}=useLocalSearchParams<{type:ServiceType;couponCode?:string|string[];search?:string|string[]}>();
   const service=(type||"GROCERY") as ServiceType;
   const meta=serviceMeta(service);
   const user=useAuthStore((s)=>s.user);
@@ -64,6 +65,10 @@ export default function ServiceScreen(){
   useEffect(()=>{
     setCouponCode(typeof couponCodeParam==="string"?couponCodeParam:"");
   },[couponCodeParam]);
+
+  useEffect(()=>{
+    if(typeof searchParam==="string") setSearchQuery(searchParam);
+  },[searchParam]);
 
   useEffect(()=>{
     if(!isJob||!user||!token){setActiveJob(null);setCheckingActiveJob(false);setError("");return;}
@@ -115,7 +120,7 @@ export default function ServiceScreen(){
   const change = (id: string, by: number) => {
     if (by > 0) {
       const p = products?.find((x) => x.id === id);
-      if (p && (String(p.service).trim().toUpperCase() === "VEGETABLES" || p.variants?.length)) { openProduct(p); return; }
+      if (p && hasCustomerQuantityChoices(p)) { openProduct(p); return; }
       if (p && p.stock > qtyFor(id)) storeAdd(storeProductRef(p));
       return;
     }
@@ -160,7 +165,7 @@ export default function ServiceScreen(){
     finally{setBusy(false);}
   };
 
-  return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.header}><Pressable style={styles.backButton} onPress={()=>router.back()} accessibilityRole="button" accessibilityLabel="Back"><Icon name="back" size={20} color={colors.text}/></Pressable><View style={styles.headerCopy}><Text style={typography.h2}>{meta.label}</Text><Text style={typography.caption}>{isJob ? (service === "PARCEL" ? "Door-to-door delivery, priced before you book" : "A quick ride with a fare confirmed upfront") : "Live pricing and availability from Goocart admin"}</Text></View>{isJob?<View style={[styles.headerIcon,{backgroundColor:service === "PARCEL" ? "#E4F1FB" : "#FEF9C3"}]}><Icon name={service === "PARCEL" ? "parcel" : "bike"} size={20} color={service === "PARCEL" ? "#1E64A8" : "#A16207"}/></View>:null}</View><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={{flex:1}}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.header}><Pressable style={styles.backButton} onPress={()=>router.back()} accessibilityRole="button" accessibilityLabel="Back"><Icon name="back" size={20} color={colors.text}/></Pressable><View style={styles.headerCopy}><Text style={typography.h2}>{meta.label}</Text><Text style={typography.caption}>{isJob ? (service === "PARCEL" ? "Door-to-door delivery, priced before you book" : "A quick ride with a fare confirmed upfront") : "Live pricing and availability near you"}</Text></View>{isJob?<View style={[styles.headerIcon,{backgroundColor:service === "PARCEL" ? "#E4F1FB" : "#FEF9C3"}]}><Icon name={service === "PARCEL" ? "parcel" : "bike"} size={20} color={service === "PARCEL" ? "#1E64A8" : "#A16207"}/></View>:null}</View><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={{flex:1}}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     {error&&!isJob?<Text style={styles.error}>{error}</Text>:null}
     {isJob?<View style={[styles.card,styles.jobCard,{borderTopColor:service === "PARCEL" ? "#2B82D9" : "#EAB308"}]}>
       <View style={styles.cardHeading}><View style={styles.headingCopy}><Text style={styles.cardTitle}>{service === "PARCEL" ? "Send a parcel" : "Plan your ride"}</Text><Text style={styles.cardSubtitle}>Your price updates when the route changes.</Text></View><View style={[styles.livePill,{backgroundColor:service === "PARCEL" ? "#E4F1FB" : "#FEF9C3"}]}><View style={[styles.liveDot,{backgroundColor:service === "PARCEL" ? "#2B82D9" : "#A16207"}]}/><Text style={[styles.liveLabel,{color:service === "PARCEL" ? "#1E64A8" : "#A16207"}]}>LIVE PRICING</Text></View></View>
@@ -183,7 +188,7 @@ export default function ServiceScreen(){
       <PrimaryButton label={checkingFare?"Checking fare…":"Get live fare"} variant="outline" onPress={()=>void checkFare()} disabled={checkingFare||!pricing||!pickup||!drop}/>
       <PrimaryButton label={busy?"Booking…":user?`Book ${meta.label}`:"Sign in to book"} onPress={()=>void book()} disabled={busy||!previewIsCurrent||checkingActiveJob||!!activeJob}/>
     </View>:
-    products===null?<GooCartLoader compact label={`Loading ${meta.label.toLowerCase()} products…`}/>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="Admin can add products and stock from the Catalog page."/>:<><View style={styles.searchBox}><Icon name="search" size={17} color={colors.muted}/><TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder={`Search ${meta.label.toLowerCase()} products…`} placeholderTextColor={colors.muted} style={styles.searchInput} returnKeyType="search" accessibilityLabel={`Search ${meta.label.toLowerCase()} products`}/>{searchQuery ? <Pressable onPress={()=>setSearchQuery("")} hitSlop={8} accessibilityLabel="Clear product search"><Text style={styles.clearSearch}>Clear</Text></Pressable> : null}</View>{visibleProducts.length===0?<Text style={styles.noResults}>No {meta.label.toLowerCase()} products match “{searchQuery.trim()}”.</Text>:null}<Text style={typography.eyebrow}>PRODUCTS & STOCK</Text>{visibleProducts.map((product)=><View key={product.id} style={[styles.product, product.stock <= 0 && styles.productUnavailable]}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={styles.productInfo}><Text style={typography.bodyStrong} numberOfLines={2}>{product.name}</Text>
+    products===null?<GooCartLoader compact label={`Loading ${meta.label.toLowerCase()} products…`}/>:products.length===0?<EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} items available`} copy="We’ll let you know when fresh stock is available."/>:<><View style={styles.searchBox}><Icon name="search" size={17} color={colors.muted}/><TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder={`Search ${meta.label.toLowerCase()} products…`} placeholderTextColor={colors.muted} style={styles.searchInput} returnKeyType="search" accessibilityLabel={`Search ${meta.label.toLowerCase()} products`}/>{searchQuery ? <Pressable onPress={()=>setSearchQuery("")} hitSlop={8} accessibilityLabel="Clear product search"><Text style={styles.clearSearch}>Clear</Text></Pressable> : null}</View>{visibleProducts.length===0?<Text style={styles.noResults}>No {meta.label.toLowerCase()} products match “{searchQuery.trim()}”.</Text>:null}<Text style={typography.eyebrow}>PRODUCTS & STOCK</Text>{visibleProducts.map((product)=><View key={product.id} style={[styles.product, product.stock <= 0 && styles.productUnavailable]}><RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.productImage}/><View style={styles.productInfo}><Text style={typography.bodyStrong} numberOfLines={2}>{product.name}</Text>
           {product.prescriptionRequired ? <Text style={styles.rxTag}>Rx • PRESCRIPTION REQUIRED</Text> : null}
           <Text style={typography.caption}>{product.vendorName} • {product.description||product.eta}</Text>
           <Text style={[styles.price, product.stock <= 0 && styles.soldOut]}>{product.mrp ? <Text style={styles.mrpStrike}>₹{product.mrp}{product.unit?` • ${product.unit}`:""}  </Text> : null}₹{product.variants?.[0]?.price ?? product.price}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""} • {product.stock <= 0 ? "Out of stock" : product.stock <= 5 ? `Only ${product.stock} left` : `${product.stock} in stock`}</Text></View><View style={styles.stepper}>{qtyFor(product.id)>0?<Pressable onPress={()=>change(product.id,-1)} accessibilityLabel={`Decrease ${product.name}`}><Text style={styles.step}>−</Text></Pressable>:null}<Text style={typography.bodyStrong}>{qtyFor(product.id)}</Text><Pressable disabled={product.stock<=qtyFor(product.id)} onPress={()=>change(product.id,1)} accessibilityLabel={`Add ${product.name}`}><Text style={[styles.step,product.stock<=qtyFor(product.id)&&styles.soldOut]}>+</Text></Pressable></View></View>)}<View style={styles.checkout}><View><Text style={typography.caption}>{storeCount} item{storeCount===1?"":"s"} in Store Cart</Text><Text style={typography.h3}>₹{storeBill.total}</Text></View><PrimaryButton label={busy?"Placing…":user?"Proceed to Checkout":"Sign in"} onPress={()=>void book()} disabled={busy||storeCount===0}/></View></>}

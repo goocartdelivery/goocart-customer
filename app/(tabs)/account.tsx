@@ -27,6 +27,7 @@ export default function AccountScreen() {
     { label: "Smart Storage", onPress: () => router.push("/smart-storage" as Href) },
     { label: "Offers", onPress: () => router.push("/(tabs)/offers") },
     { label: "Notifications", onPress: () => (user ? router.push("/notifications" as Href) : requireSignIn("/notifications")) },
+    { label: "My Reviews", onPress: () => (user ? router.push("/reviews/mine" as Href) : requireSignIn("/reviews/mine")) },
     { label: "Help & Support", onPress: () => router.push("/support" as Href) },
   ];
 

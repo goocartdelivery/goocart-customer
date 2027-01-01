@@ -11,6 +11,7 @@ import { storeProductRef, useStoreCartBill, useStoreCartStore } from "@/store/us
 import { ServiceProduct } from "@/services/ServiceOrderService";
 import { formatProductCategoryLabel } from "@/utils/productCategories";
 import { colors, radius, spacing, typography } from "@/theme";
+import { ProductReviewsSection } from "@/components/ProductReviewsSection";
 
 // The backend stores the service as a display string ("Grocery", "Vegetables",
 // "Mart"); the app's config/theming keys on the uppercase ServiceType.
@@ -81,13 +82,25 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
   const type = typeFor(product.service);
   const accent = serviceConfig(type).theme.primary;
   const isVegetable = type === "VEGETABLES";
-  const isKilogramProduct = /kg\b/i.test(product.unit || "") || /kilogram/i.test(product.unit || "");
-  const derivedWeightOptions: WeightOption[] = isVegetable && isKilogramProduct && !product.variants?.length
-    ? [
-      { key: "250g", name: "250g", unit: "250g", price: Math.round(product.price * 0.25), fraction: 0.25 },
-      { key: "500g", name: "500g", unit: "500g", price: Math.round(product.price * 0.5), fraction: 0.5 },
-      { key: "1kg", name: "1kg", unit: "1kg", price: Math.round(product.price), fraction: 1 },
-    ]
+  const sourceUnit = String(product.unit || "").toLowerCase();
+  // Variants published by the backend always win. These fallback choices are
+  // only for legacy catalog rows that expose a measurable base unit but have
+  // no variants yet, so customers can still buy a sensible portion instead of
+  // being forced to purchase the whole kilogram/litre.
+  const isKilogramProduct = /kg\b|kilogram|kilo/i.test(sourceUnit);
+  const isLiterProduct = /liter|litre|\bl\b/i.test(sourceUnit) && !/ml/i.test(sourceUnit);
+  const derivedWeightOptions: WeightOption[] = !product.variants?.length && (isKilogramProduct || isLiterProduct)
+    ? isLiterProduct
+      ? [
+        { key: "250ml", name: "250 ml", unit: "250 ml", price: Math.round(product.price * 0.25), fraction: 0.25 },
+        { key: "500ml", name: "500 ml", unit: "500 ml", price: Math.round(product.price * 0.5), fraction: 0.5 },
+        { key: "1l", name: "1 L", unit: "1 L", price: Math.round(product.price), fraction: 1 },
+      ]
+      : [
+        { key: "250g", name: "250 g", unit: "250 g", price: Math.round(product.price * 0.25), fraction: 0.25 },
+        { key: "500g", name: "500 g", unit: "500 g", price: Math.round(product.price * 0.5), fraction: 0.5 },
+        { key: "1kg", name: "1 kg", unit: "1 kg", price: Math.round(product.price), fraction: 1 },
+      ]
     : [];
   const defaultOptionKey = product.variants?.[0]?.key ?? derivedWeightOptions[derivedWeightOptions.length - 1]?.key ?? "";
   const favorites = useServiceFavorites(type);
@@ -252,6 +265,8 @@ function SheetBody({ product, translateY, onClose }: { product: ServiceProduct; 
             ) : null}
           </View>
 
+          <ProductReviewsSection productId={product.id} vendorId={product.vendorId} compact />
+
           <View style={styles.priceRow}>
             <Text style={[styles.price, { color: accent }]}>₹{unitPrice}</Text>
             {hasMrp ? <Text style={styles.mrp}>₹{selectedMrp}</Text> : null}
@@ -384,10 +399,10 @@ const styles = StyleSheet.create({
   quantityRow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.xs, height: 44 },
   quantityButton: { width: 34, height: 38, alignItems: "center", justifyContent: "center" },
   quantityValue: { minWidth: 26, textAlign: "center", fontSize: 18, fontWeight: "900" },
-  infoRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  infoRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
   infoChip: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 3 },
   infoChipText: { fontSize: 12, fontWeight: "700", color: colors.text },
-  vendor: { ...typography.caption, color: colors.muted, flex: 1 },
+  vendor: { ...typography.caption, color: colors.muted, flex: 1, minWidth: 100 },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: spacing.sm, marginTop: spacing.xs },
   price: { fontSize: 26, fontWeight: "900" },
   mrp: { ...typography.body, color: colors.muted, textDecorationLine: "line-through", fontSize: 15 },

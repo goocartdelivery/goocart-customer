@@ -15,8 +15,11 @@ import {
 import {
   GOOCART_MAIN_STORE_LOCATION,
   SERVICE_AREA_RADIUS_KM,
-  isInsideServiceArea,
+  SERVICE_AREA_CENTER,
+  distanceKm,
 } from "@/constants/serviceArea";
+import { resolveServiceBranch } from "@/services/ServiceabilityService";
+import { useLocationStore } from "@/store/useLocationStore";
 import { colors, radius, spacing, typography } from "@/theme";
 import { formatReadableAddress } from "@/utils/locationAddress";
 
@@ -45,6 +48,8 @@ type Props = {
   autoFocusSearch?: boolean;
   /** Hide Home/Work/Other naming — parcel pickup/drop only needs coordinates + address. */
   showNamePresets?: boolean;
+  /** Optional service key used to draw the branch's published radius. */
+  service?: string;
   onConfirm: (location: LeafletPickedLocation) => void;
 };
 
@@ -58,8 +63,6 @@ const COORD_EPS = 0.00005;
 /** Keep the previous address visible while coords stay within ~20m during lookup. */
 const KEEP_ADDRESS_EPS = 0.0002;
 const NAME_PRESETS: NamePreset[] = ["Home", "Work", "Other"];
-const OUTSIDE_AREA_MESSAGE = `Outside Goocart's ${SERVICE_AREA_RADIUS_KM} km service area around Jangareddygudem. Save this pin to see service availability.`;
-
 function sameCoords(
   a: { latitude: number; longitude: number },
   b: { latitude: number; longitude: number },
@@ -73,6 +76,7 @@ export function LeafletMapPicker({
   confirmLabel = "Save location",
   autoFocusSearch = false,
   showNamePresets = true,
+  service,
   onConfirm,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -92,10 +96,29 @@ export function LeafletMapPicker({
 
   const storeLocation = GOOCART_MAIN_STORE_LOCATION;
   const mapStart = initialLocation ?? storeLocation;
+  const initialLatitude = initialLocation?.latitude;
+  const initialLongitude = initialLocation?.longitude;
+  const [coverage, setCoverage] = useState<{
+    latitude: number;
+    longitude: number;
+    radiusKm: number;
+    label: string;
+  }>({
+    latitude: SERVICE_AREA_CENTER.latitude,
+    longitude: SERVICE_AREA_CENTER.longitude,
+    radiusKm: SERVICE_AREA_RADIUS_KM,
+    label: "Service area",
+  });
   const html = useMemo(
-    () => buildLeafletHtml(mapStart.latitude, mapStart.longitude, storeLocation),
-    [mapStart.latitude, mapStart.longitude, storeLocation],
+    () => buildLeafletHtml(mapStart.latitude, mapStart.longitude, storeLocation, coverage),
+    [mapStart.latitude, mapStart.longitude, storeLocation, coverage],
   );
+  const isInsideCoverage = useCallback(
+    (point: { latitude: number; longitude: number }) =>
+      distanceKm({ latitude: coverage.latitude, longitude: coverage.longitude }, point) <= coverage.radiusKm,
+    [coverage],
+  );
+  const outsideCoverageMessage = `This pin is outside ${coverage.label || "the Goocart delivery area"} (${coverage.radiusKm.toFixed(1)} km). Move the pin inside the highlighted circle to continue.`;
   const [picked, setPicked] = useState<LeafletPickedLocation | null>(null);
   const [resolving, setResolving] = useState(true);
   const [locating, setLocating] = useState(false);
@@ -108,6 +131,42 @@ export function LeafletMapPicker({
   // place name is used; a typed name can override it.
   const [namePreset, setNamePreset] = useState<NamePreset>("Other");
   const [customName, setCustomName] = useState("");
+
+  // Branches may publish different delivery radii per service. Resolve that
+  // metadata once for the map so the red coverage circle mirrors the backend
+  // instead of always showing the generic Jangareddygudem fallback.
+  useEffect(() => {
+    if (!service) return;
+    let cancelled = false;
+    const saved = useLocationStore.getState().selected;
+    const point = initialLatitude != null && initialLongitude != null
+      ? { latitude: initialLatitude, longitude: initialLongitude }
+      : (saved?.latitude != null && saved?.longitude != null
+      ? { latitude: saved.latitude, longitude: saved.longitude }
+      : mapStart);
+    if (!point) return;
+    void resolveServiceBranch(service, point)
+      .then((result) => {
+        if (cancelled || !result.branch) return;
+        const branch = result.branch;
+        const radiusRaw = branch.serviceRadiusKm ?? branch.deliveryRadiusKm ?? branch.radiusKm
+          ?? (branch.serviceRadius != null ? Number(branch.serviceRadius) / 1000 : null);
+        const radiusKm = Number(radiusRaw);
+        const branchLat = Number(branch.latitude ?? branch.location?.latitude);
+        const branchLng = Number(branch.longitude ?? branch.location?.longitude);
+        setCoverage((current) => ({
+          latitude: Number.isFinite(branchLat) ? branchLat : current.latitude,
+          longitude: Number.isFinite(branchLng) ? branchLng : current.longitude,
+          radiusKm: Number.isFinite(radiusKm) && radiusKm > 0 ? radiusKm : current.radiusKm,
+          label: branch.branchName ? `${branch.branchName} service area` : current.label,
+        }));
+      })
+      .catch(() => {
+        // The fallback circle remains useful while the user is choosing a pin;
+        // the final catalog/checkout request still uses server serviceability.
+      });
+    return () => { cancelled = true; };
+  }, [service, initialLatitude, initialLongitude, mapStart, mapStart.latitude, mapStart.longitude]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -141,9 +200,9 @@ export function LeafletMapPicker({
       return;
     }
     centerRef.current = next;
-    const insideServiceArea = isInsideServiceArea(next);
+    const insideServiceArea = isInsideCoverage(next);
     const isMainStorePin = sameCoords(next, GOOCART_MAIN_STORE_LOCATION);
-    setError(insideServiceArea ? "" : OUTSIDE_AREA_MESSAGE);
+    setError(insideServiceArea ? "" : outsideCoverageMessage);
     const geo = await reverseGeocodeDetailedOsm(latitude, longitude);
     if (!mountedRef.current || seq !== requestSeq.current) return;
     setResolving(false);
@@ -197,7 +256,7 @@ export function LeafletMapPicker({
     }
     pickedRef.current = nextPicked;
     setPicked(nextPicked);
-  }, []);
+  }, [isInsideCoverage, outsideCoverageMessage]);
 
   const scheduleResolve = useCallback(
     (latitude: number, longitude: number, opts?: { forceSpinner?: boolean }) => {
@@ -278,7 +337,7 @@ export function LeafletMapPicker({
       }
       setQuery(result.label);
       setResults([]);
-      if (!isInsideServiceArea(resolved)) setError(OUTSIDE_AREA_MESSAGE);
+      if (!isInsideCoverage(resolved)) setError(outsideCoverageMessage);
       // Force geocode even if nearby — search is an intentional new pin.
       lastGeocodedRef.current = null;
       sendSetView(resolved.latitude, resolved.longitude, 17);
@@ -311,8 +370,8 @@ export function LeafletMapPicker({
         if (msg.type === "moveend") {
           if (Date.now() < ignoreMoveEndUntilRef.current) return;
           const raw = { latitude: msg.latitude!, longitude: msg.longitude! };
-          if (!isInsideServiceArea(raw)) {
-            setError(OUTSIDE_AREA_MESSAGE);
+          if (!isInsideCoverage(raw)) {
+            setError(outsideCoverageMessage);
             scheduleResolve(raw.latitude, raw.longitude);
             return;
           }
@@ -323,7 +382,7 @@ export function LeafletMapPicker({
         // Ignore malformed bridge messages.
       }
     },
-    [scheduleResolve],
+    [isInsideCoverage, outsideCoverageMessage, scheduleResolve],
   );
 
   /** One-shot GPS fix — only when the user taps the live-location control. */
@@ -346,7 +405,7 @@ export function LeafletMapPicker({
         return;
       }
       const raw = { latitude: fix.latitude, longitude: fix.longitude };
-      if (!isInsideServiceArea(raw)) setError(OUTSIDE_AREA_MESSAGE);
+      if (!isInsideCoverage(raw)) setError(outsideCoverageMessage);
       lastGeocodedRef.current = null;
       sendSetView(raw.latitude, raw.longitude);
       scheduleResolve(raw.latitude, raw.longitude, { forceSpinner: true });
@@ -366,8 +425,11 @@ export function LeafletMapPicker({
 
   const canConfirm = useMemo(() => {
     if (!picked || resolving || locating || resolvingResult) return false;
-    return true;
-  }, [picked, resolving, locating, resolvingResult]);
+    // Keep the saved location and every order flow consistent with the
+    // branch's published radius. The backend remains authoritative at
+    // checkout, but the picker should not invite an impossible pin.
+    return isInsideCoverage(picked);
+  }, [picked, resolving, locating, resolvingResult, isInsideCoverage]);
 
   return (
     <View style={styles.container}>
@@ -560,6 +622,7 @@ const styles = StyleSheet.create({
     left: spacing.lg,
     right: spacing.lg,
     zIndex: 10,
+    elevation: 20,
   },
   searchBar: {
     flexDirection: "row",
@@ -587,6 +650,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     overflow: "hidden",
     maxHeight: 220,
+    elevation: 8,
   },
   resultsWrap: { gap: 4 },
   noResults: { marginTop: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, elevation: 2 },

@@ -5,6 +5,7 @@ import { LeafletMapPicker } from "@/components/LeafletMapPicker";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { colors } from "@/theme";
 import { useMapPickStore } from "@/store/useMapPickStore";
+import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 
 // Pin-on-the-map picker for the delivery address form. The structured result
 // (coordinates + geocoded text fields) travels back through useMapPickStore
@@ -17,12 +18,14 @@ export default function AddressPickerScreen() {
     Number.isFinite(numericLat) && Number.isFinite(numericLng) && lat && lng
       ? { latitude: numericLat, longitude: numericLng }
       : null;
+  const activeService = useActiveServiceStore((s) => s.active);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScreenHeader title="Choose on Map" subtitle="Search or move the map pin to your delivery point" />
       <LeafletMapPicker
         initialLocation={initialLocation}
+        service={activeService}
         confirmLabel="Confirm delivery location"
         showNamePresets={false}
         onConfirm={(picked) => {

@@ -51,7 +51,7 @@ export function MedicineHomeSections({ selectedCategory: _selectedCategory }: Pr
   );
   const popularMedicines = useMemo(() => {
     const sorted = [...products].sort(byRatingDesc);
-    return sorted.slice(0, 12);
+    return sorted;
   }, [products]);
 
   const handleViewAll = () => {

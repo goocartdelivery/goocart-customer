@@ -13,6 +13,7 @@ import { colors, radius, spacing, typography } from "@/theme";
 import { SectionHeader } from "@/components/SectionHeader";
 import { GooCartLoader } from "@/components/GooCartLoader";
 import { useLocationStore } from "@/store/useLocationStore";
+import { hasCustomerQuantityChoices } from "@/utils/productQuantity";
 
 function useColumns(): { columns: number; cardWidth: number } {
   const { width } = useWindowDimensions();
@@ -79,7 +80,7 @@ export function ProductSection({ config, category, productIds, sectionTitle, lay
                   product={p}
                   cardWidth={Math.min(cardWidth, 218)}
                   qty={qtyFor(p.id)}
-                  onInc={() => String(p.service).trim().toUpperCase() === "VEGETABLES" || p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
+                  onInc={() => hasCustomerQuantityChoices(p) ? openProduct(p) : addItem(storeProductRef(p))}
                   onDec={() => {
                     const line = storeItems.find((i) => i.productId === p.id);
                     if (line) updateQty(line.lineId, -1);
@@ -97,7 +98,7 @@ export function ProductSection({ config, category, productIds, sectionTitle, lay
               product={p}
               cardWidth={cardWidth}
               qty={qtyFor(p.id)}
-              onInc={() => String(p.service).trim().toUpperCase() === "VEGETABLES" || p.variants?.length ? openProduct(p) : addItem(storeProductRef(p))}
+                  onInc={() => hasCustomerQuantityChoices(p) ? openProduct(p) : addItem(storeProductRef(p))}
               onDec={() => {
                 const line = storeItems.find((i) => i.productId === p.id);
                 if (line) updateQty(line.lineId, -1);
@@ -166,11 +167,14 @@ function ProductCard({
           <Text style={styles.cardDesc} numberOfLines={1}>
             {product.vendorName} • {product.description || product.eta}
           </Text>
+          <Text style={[styles.cardRating, product.rating > 0 ? styles.cardRatingLive : styles.cardRatingEmpty]} numberOfLines={1}>
+            {product.rating > 0 ? `★ ${product.rating.toFixed(1)}${product.ratingCount ? ` · ${product.ratingCount} reviews` : ""}` : "No ratings yet"}
+          </Text>
           {product.variants?.length ? <Text style={styles.cardDesc} numberOfLines={2}>{product.variants.map((variant) => `${variant.unit || variant.name} ₹${variant.price}`).join(" · ")}</Text> : null}
         </Pressable>
         <View style={styles.cardPriceRow}>
           <View style={styles.priceStack}>
-            <Text style={[styles.cardPrice, { color: accent }]}>₹{shownPrice}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
+            <Text style={[styles.cardPrice, { color: accent }]} numberOfLines={2} ellipsizeMode="tail">₹{shownPrice}{product.variants?.[0] ? ` / ${product.variants[0].unit || product.variants[0].name}` : product.unit ? ` / ${product.unit}` : ""}</Text>
             {mrp ? <Text style={styles.cardMrp}>₹{mrp}</Text> : null}
           </View>
           {qty === 0 ? (
@@ -204,15 +208,17 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
   horizontalContent: { flexDirection: "row", gap: spacing.md, paddingRight: spacing.lg },
   card: {
-    flexGrow: 1,
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: "flex-start",
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
     overflow: "hidden",
   },
-  cardImage: { width: "100%", aspectRatio: 1.15 },
-  discountBadge: { position: "absolute", top: 6, left: 6, backgroundColor: "#0E9F6E", borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
+  cardImage: { width: "100%", aspectRatio: 1.15, backgroundColor: "#F5F1ED" },
+  discountBadge: { position: "absolute", bottom: 6, left: 6, backgroundColor: "#0E9F6E", borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
   discountText: { color: colors.white, fontSize: 9, fontWeight: "900" },
   favBtn: {
     position: "absolute",
@@ -225,14 +231,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cardBody: { padding: spacing.sm, gap: 3 },
-  cardName: { ...typography.bodyStrong, fontSize: 13 },
+  cardBody: { padding: spacing.sm, gap: 4, minHeight: 150 },
+  cardName: { ...typography.bodyStrong, fontSize: 13, lineHeight: 17 },
   cardDesc: { ...typography.caption, color: colors.muted, fontSize: 10 },
-  cardPriceRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
+  cardRating: { ...typography.caption, fontSize: 10, fontWeight: "700" },
+  cardRatingLive: { color: colors.success },
+  cardRatingEmpty: { color: colors.muted },
+  cardPriceRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: spacing.xs, marginTop: 4 },
   priceStack: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 5 },
-  cardPrice: { fontSize: 16, fontWeight: "900" },
+  cardPrice: { flexShrink: 1, fontSize: 16, lineHeight: 19, fontWeight: "900" },
   cardMrp: { color: colors.muted, fontSize: 11, textDecorationLine: "line-through" },
-  addBtn: { borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: 4, borderRadius: radius.sm },
+  addBtn: { flexShrink: 0, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: 4, borderRadius: radius.sm },
   addBtnText: { fontSize: 11, fontWeight: "800" },
   qtyRow: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: 4, paddingVertical: 2 },
   qtyBtn: { paddingHorizontal: 3, paddingVertical: 2 },

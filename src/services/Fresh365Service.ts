@@ -69,7 +69,7 @@ export type Fresh365Subscription = {
   startsAt?: string | null;
   endsAt?: string | null;
   deliveryAddress?: Record<string, unknown>;
-  quoteSnapshot?: { amountPaise?: number; currency?: string };
+  quoteSnapshot?: { amountPaise?: number; originalAmountPaise?: number; discountPaise?: number; couponCode?: string | null; currency?: string };
 };
 
 export type Fresh365Product = {
@@ -175,18 +175,72 @@ export async function checkFresh365Eligibility(location: ServiceabilityLocation,
   return data;
 }
 
-export async function quoteFresh365(planVersionId: string, branchId: string, address: Record<string, unknown>, members: { name: string }[], location: ServiceabilityLocation) {
+export type Fresh365Quote = {
+  tenantId: string;
+  branchId: string;
+  planVersionId: string;
+  amountPaise: number;
+  originalAmountPaise?: number;
+  discountPaise?: number;
+  couponCode?: string | null;
+  currency: string;
+  validityDays: number;
+  memberLimit: number;
+  expiresAt: string;
+};
+
+export async function quoteFresh365(planVersionId: string, branchId: string, address: Record<string, unknown>, members: { name: string }[], location: ServiceabilityLocation, couponCode?: string) {
   const { headers } = await fresh365Context(location);
-  return apiPostWithHeaders<{ quote: { tenantId: string; branchId: string; planVersionId: string; amountPaise: number; currency: string; validityDays: number; memberLimit: number; expiresAt: string }; plan: Fresh365Plan }>(`${ROOT}/subscriptions/quote`, { planVersionId, branchId, address, members }, headers);
+  const result = await apiPostWithHeaders<{ quote: Fresh365Quote; coupon: { code: string; type: string; discountPaise?: number } | null; plan: Fresh365Plan }>(`${ROOT}/subscriptions/quote`, { planVersionId, branchId, address, members, ...(couponCode?.trim() ? { couponCode: couponCode.trim().toUpperCase() } : {}) }, headers);
+
+  // Keep the UI and the payment request on one server-authoritative amount.
+  // Older deployments returned the coupon discount in `coupon` but omitted
+  // one or more of the newer quote breakdown fields.  Normalising here keeps
+  // those responses safe without inventing a discount on the device: the only
+  // discount we use is the one returned by GooCart.
+  const raw = result.quote ?? ({} as Fresh365Quote);
+  const couponDiscount = Math.max(0, Number(result.coupon?.discountPaise ?? raw.discountPaise ?? 0));
+  const rawAmount = Number(raw.amountPaise);
+  const rawOriginal = Number(raw.originalAmountPaise);
+  const hasServerDiscount = raw.discountPaise !== undefined && raw.discountPaise !== null;
+  const originalAmountPaise = Number.isFinite(rawOriginal) && rawOriginal > 0
+    ? rawOriginal
+    : (Number.isFinite(rawAmount) ? rawAmount + (hasServerDiscount ? 0 : couponDiscount) : 0);
+  const amountPaise = Math.max(0, Number.isFinite(rawAmount)
+    ? (hasServerDiscount ? rawAmount : rawAmount - couponDiscount)
+    : originalAmountPaise - couponDiscount);
+  const quote: Fresh365Quote = {
+    ...raw,
+    amountPaise,
+    originalAmountPaise,
+    discountPaise: couponDiscount,
+    couponCode: result.coupon?.code ?? raw.couponCode ?? null,
+  };
+  return { ...result, quote };
 }
 
-export async function createFresh365Subscription(input: { planVersionId: string; branchId: string; address: Record<string, unknown>; members: { name: string }[]; idempotencyKey: string }, location: ServiceabilityLocation) {
+export async function createFresh365Subscription(input: { planVersionId: string; branchId: string; address: Record<string, unknown>; members: { name: string }[]; idempotencyKey: string; couponCode?: string }, location: ServiceabilityLocation) {
   const { headers } = await fresh365Context(location);
-  return apiPostWithHeaders<{ subscription: Fresh365Subscription; paymentRequired: boolean }>(`${ROOT}/subscriptions`, input, headers);
+  return apiPostWithHeaders<{ subscription: Fresh365Subscription; paymentRequired: boolean; coupon?: { code: string; type: string; discountPaise: number } | null }>(`${ROOT}/subscriptions`, input, headers);
 }
 
 export async function listFresh365Subscriptions() {
   return apiGet<{ subscriptions: Fresh365Subscription[] }>(`${ROOT}/subscriptions/me`);
+}
+
+/** Poll the customer-owned subscription record after Razorpay returns. The
+ * webhook/verification worker can finish a few seconds after the checkout
+ * sheet closes, so the UI must not create another subscription or order. */
+export async function waitForFresh365Subscription(id: string, timeoutMs = 30_000, intervalMs = 2_500) {
+  const started = Date.now();
+  let latest: Fresh365Subscription | undefined;
+  while (Date.now() - started <= timeoutMs) {
+    const { subscriptions } = await listFresh365Subscriptions();
+    latest = subscriptions.find((item) => item._id === id) ?? latest;
+    if (latest && ["ACTIVE", "PAUSED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(String(latest.status).toUpperCase())) return latest;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return latest;
 }
 
 export async function getFresh365Calendar(id: string) {

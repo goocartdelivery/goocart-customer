@@ -30,6 +30,7 @@ export default function LocationPickerScreen() {
       />
       <LeafletMapPicker
         initialLocation={initialLocation}
+        service={field === "drop" ? "PARCEL" : "BIKE_TAXI"}
         confirmLabel={confirmLabel}
         showNamePresets={false}
         onConfirm={(picked) => {

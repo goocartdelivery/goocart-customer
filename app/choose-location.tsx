@@ -5,12 +5,14 @@ import { LeafletMapPicker } from "@/components/LeafletMapPicker";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { colors } from "@/theme";
 import { MAX_SAVED_LOCATIONS, useLocationStore } from "@/store/useLocationStore";
+import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 
 // OpenStreetMap + Leaflet pin picker. Confirmed picks are stored in the
 // multi-location list (max 4). Same label updates an existing entry.
 export default function ChooseLocationScreen() {
   const { lat, lng, focus } = useLocalSearchParams<{ lat?: string; lng?: string; focus?: string }>();
   const chooseLocation = useLocationStore((s) => s.chooseLocation);
+  const activeService = useActiveServiceStore((s) => s.active);
 
   const numericLat = Number(lat);
   const numericLng = Number(lng);
@@ -28,6 +30,7 @@ export default function ChooseLocationScreen() {
       />
       <LeafletMapPicker
         initialLocation={initialLocation}
+        service={activeService}
         confirmLabel="Save location"
         autoFocusSearch={autoFocusSearch}
         onConfirm={(picked) => {

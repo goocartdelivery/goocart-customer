@@ -304,6 +304,7 @@ export default function RestaurantScreen() {
                   onAdd={() => onAdd(item)}
                   onIncrement={() => onIncrement(item)}
                   onDecrement={() => onDecrement(item)}
+                  onReviews={() => router.push({ pathname: "/reviews/product/[id]", params: { id: item.id, name: item.name, vendorId: restaurant.id, vendorName: restaurant.name } })}
                 />
               ))
             )}
@@ -329,6 +330,7 @@ export default function RestaurantScreen() {
                   onAdd={onAdd}
                   onIncrement={onIncrement}
                   onDecrement={onDecrement}
+                  onReviews={(item) => router.push({ pathname: "/reviews/product/[id]", params: { id: item.id, name: item.name, vendorId: restaurant.id, vendorName: restaurant.name } })}
                 />
               ))
             )}

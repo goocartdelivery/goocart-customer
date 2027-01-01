@@ -5,7 +5,7 @@ import { clearSavedRazorpayProof, getSavedRazorpayProof, openRazorpayCheckout, s
 import { getCatalogCache, setCatalogCache } from "@/services/SmartStorageService";
 import { useLocationStore } from "@/store/useLocationStore";
 
-export type ServiceProduct = { id:string; service:string; vendorId:string; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; comboPrice?:number|null; mrp:number|null; unit:string|null; variants?: { key:string; name:string; unit?:string|null; price:number }[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; eta:string };
+export type ServiceProduct = { id:string; service:string; vendorId:string; vendorName:string; name:string; description:string; imageUrl:string|null; price:number; basePrice?:number; comboPrice?:number|null; mrp:number|null; unit:string|null; variants?: { key:string; name:string; unit?:string|null; price:number }[]; category:string; prescriptionRequired:boolean; stock:number; rating:number; ratingCount?:number|null; eta:string };
 export type ServiceProductCategory = { key:string; label:string; imageUrl:string|null };
 export type CatalogServiceShelf = { serviceType: string; label: string; imageUrl: string|null; sortOrder: number; enabled: boolean };
 export type ServicePricing = { service:string; baseFare:number; perKm:number; platformFee:number; partnerPayoutPercent:number };

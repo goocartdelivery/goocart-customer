@@ -3,6 +3,8 @@ import { Restaurant } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
 import { Icon } from "@/components/Icon";
 import { RemoteImage } from "@/components/RemoteImage";
+import { useLocationStore } from "@/store/useLocationStore";
+import { restaurantDistanceKm } from "@/utils/restaurantDistance";
 
 type Props = {
   restaurant: Restaurant | null;
@@ -14,8 +16,10 @@ type Props = {
 // Premium identity card for the cart's single restaurant: photo, name, rating,
 // cuisine, ETA and a shortcut straight back into the menu.
 export function RestaurantSummary({ restaurant, restaurantName, onOpenRestaurant, onAddMore }: Props) {
+  const customerLocation = useLocationStore((state) => state.selected);
   const name = restaurant?.name ?? restaurantName ?? "Restaurant";
   const cuisines = restaurant?.cuisines?.length ? restaurant.cuisines.join(" · ") : null;
+  const distanceKm = restaurant ? restaurantDistanceKm(restaurant, customerLocation) : null;
 
   return (
     <View style={styles.card}>
@@ -62,10 +66,10 @@ export function RestaurantSummary({ restaurant, restaurantName, onOpenRestaurant
               <Text style={styles.metaText}>{restaurant.area}</Text>
             </View>
           ) : null}
-          {restaurant.distanceKm ? (
+          {distanceKm != null ? (
             <View style={styles.metaChip}>
               <Icon name="bike" size={13} color={colors.muted} />
-              <Text style={styles.metaText}>{restaurant.distanceKm.toFixed(1)} km</Text>
+              <Text style={styles.metaText}>{distanceKm.toFixed(1)} km</Text>
             </View>
           ) : null}
         </View>

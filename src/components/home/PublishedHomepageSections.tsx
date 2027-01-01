@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   section: { gap: spacing.sm, marginTop: spacing.sm },
   horizontal: { gap: spacing.md, paddingHorizontal: spacing.lg },
   gridItems: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg },
-  gridItem: { width: "48%", minWidth: 145, flexGrow: 1, flexBasis: 150 },
+  gridItem: { width: "48%", minWidth: 145, flexGrow: 0, flexShrink: 0 },
   listItems: { gap: spacing.md, paddingHorizontal: spacing.lg },
   infoCard: { marginHorizontal: spacing.lg, padding: spacing.lg, gap: spacing.xs, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   infoTitle: { ...typography.h3, color: colors.text },

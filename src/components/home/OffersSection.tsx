@@ -1,5 +1,6 @@
-import { useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
 import { useCatalogStore } from "@/store/useCatalogStore";
 import { Coupon } from "@/types";
 import { colors, radius, spacing, typography } from "@/theme";
@@ -7,6 +8,7 @@ import { RemoteImage } from "@/components/RemoteImage";
 import { useActiveServiceStore } from "@/store/useActiveServiceStore";
 import { serviceConfig } from "@/constants/serviceHome";
 import { SectionHeader } from "@/components/SectionHeader";
+import { useLocationStore } from "@/store/useLocationStore";
 
 function matchesService(coupon: Coupon, service: string): boolean {
   const scope = coupon.service?.trim().toUpperCase().replace(/[\s-]+/g, "_");
@@ -47,15 +49,31 @@ type Props = {
 
 export function OffersSection({ vegOnly = false }: Props) {
   const coupons = useCatalogStore((s) => s.coupons);
+  const loadCoupons = useCatalogStore((s) => s.load);
   const service = useActiveServiceStore((s) => s.active);
   const theme = serviceConfig(service).theme;
+  const location = useLocationStore((s) => s.selected);
+  const hasLocation = Boolean(location);
+
+  // The homepage also owns an offers shelf. Load the same branch-scoped
+  // coupons used by the Offers tab so a customer does not have to open that
+  // tab first before discounts appear.
+  useEffect(() => {
+    if (!hasLocation) return;
+    void loadCoupons(service);
+  }, [loadCoupons, service, hasLocation, location?.latitude, location?.longitude, location?.pincode]);
 
   // Only show active coupons that the backend has marked for the home page.
   // Falling back to demo offers here makes the app advertise coupons that
   // don't exist in production.
   const rows = useMemo(() => {
-    const home = coupons.filter((c) => c.showOnHome && matchesService(c, service));
-    return vegOnly ? home.filter((c) => !c.foodType || c.foodType === "veg") : home;
+    const scoped = coupons.filter((c) => matchesService(c, service));
+    const promoted = scoped.filter((c) => c.showOnHome);
+    // Admin can leave the home flag off while still publishing valid coupons.
+    // In that case keep the shelf useful by showing the live scoped offers;
+    // the Offers tab continues to show the complete list.
+    const rows = promoted.length ? promoted : scoped;
+    return vegOnly ? rows.filter((c) => !c.foodType || c.foodType === "veg") : rows;
   }, [coupons, service, vegOnly]);
 
   if (!rows.length) return null;
@@ -65,7 +83,13 @@ export function OffersSection({ vegOnly = false }: Props) {
       <SectionHeader title="Offers for you" subtitle="Live discounts & coupons" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wrap}>
         {rows.map((c) => (
-          <View key={c.code} style={[styles.card, { backgroundColor: theme.gradientDeep }]}>
+          <Pressable
+            key={c.code}
+            style={[styles.card, { backgroundColor: theme.gradientDeep }]}
+            onPress={() => router.push("/(tabs)/offers")}
+            accessibilityRole="button"
+            accessibilityLabel={`${c.title}, ${couponCopy(c)}. View offer`}
+          >
             {c.imageUrl ? (
               <>
                 <RemoteImage uri={c.imageUrl} fallbackLabel={c.code} style={StyleSheet.absoluteFillObject} />
@@ -80,11 +104,14 @@ export function OffersSection({ vegOnly = false }: Props) {
               <Text style={styles.rule} numberOfLines={1}>
                 {couponRule(c)}
               </Text>
-              <View style={[styles.codeChip, { backgroundColor: theme.primary }]}>
-                <Text style={styles.code}>{c.code}</Text>
+              <View style={styles.bottomRow}>
+                <View style={[styles.codeChip, { backgroundColor: theme.primary }]}>
+                  <Text style={styles.code}>{c.code}</Text>
+                </View>
+                <Text style={styles.action}>View offer ›</Text>
               </View>
             </View>
-          </View>
+          </Pressable>
         ))}
       </ScrollView>
     </View>
@@ -95,8 +122,8 @@ const styles = StyleSheet.create({
   section: { gap: spacing.sm, marginTop: spacing.sm },
   wrap: { gap: 12, paddingHorizontal: spacing.lg },
   card: {
-    width: 248,
-    height: 140,
+    width: 272,
+    height: 156,
     backgroundColor: colors.dark,
     borderRadius: 18,
     overflow: "hidden",
@@ -108,7 +135,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.4)" },
-  content: { padding: 14, gap: 2 },
+  content: { padding: 14, gap: 2, flex: 1, justifyContent: "flex-end" },
   value: { ...typography.h1, color: colors.white, fontSize: 24, fontWeight: "800", lineHeight: 29, letterSpacing: -0.45 },
   title: { ...typography.bodyStrong, color: "#F4F4F5", fontSize: 13, lineHeight: 18 },
   rule: { ...typography.caption, color: "#D4D4D8", fontSize: 11, lineHeight: 15 },
@@ -121,4 +148,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   code: { ...typography.captionStrong, color: colors.white, fontSize: 11, letterSpacing: 1.15 },
+  bottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: spacing.xs },
+  action: { ...typography.captionStrong, color: colors.white, fontSize: 11 },
 });

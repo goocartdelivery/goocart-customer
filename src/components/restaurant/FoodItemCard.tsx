@@ -12,12 +12,13 @@ type Props = {
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
+  onReviews?: () => void;
 };
 
 // Premium food item card. Displays backend fields only (image, name,
 // description, veg, bestseller, rating, price, availability). The ADD button
 // smoothly morphs into a − 1 + stepper once the item is in cart.
-export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecrement }: Props) {
+export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecrement, onReviews }: Props) {
   const hasChoices = Boolean(item.variants?.length || item.addonGroups?.length);
   const inCart = quantityInCart > 0;
 
@@ -46,15 +47,10 @@ export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecre
 
         <View style={styles.priceRow}>
           <Text style={styles.price}>₹{item.price}</Text>
-          {item.rating ? (
-            <>
-              <Text style={styles.divider}>·</Text>
-              <Text style={styles.rating}>
-                ★ {item.rating.toFixed(1)}
-                {item.ratingCount ? ` (${formatCount(item.ratingCount)})` : ""}
-              </Text>
-            </>
-          ) : null}
+          <Text style={styles.divider}>·</Text>
+          <Text style={[styles.rating, !(item.rating && item.rating > 0) && styles.ratingEmpty]}>
+            {item.rating && item.rating > 0 ? `★ ${item.rating.toFixed(1)}${item.ratingCount ? ` (${formatCount(item.ratingCount)})` : ""}` : "No ratings yet"}
+          </Text>
         </View>
 
         {item.description ? (
@@ -62,6 +58,7 @@ export function FoodItemCard({ item, quantityInCart, onAdd, onIncrement, onDecre
             {item.description}
           </Text>
         ) : null}
+        {onReviews ? <Pressable accessibilityRole="button" onPress={onReviews} hitSlop={6}><Text style={styles.reviewLink}>Read reviews</Text></Pressable> : null}
       </View>
 
       <View style={styles.actionCol}>
@@ -104,7 +101,7 @@ const styles = StyleSheet.create({
   // Keep the menu readable on wide screens while remaining full-width on a phone.
   // This prevents the image and Add button from being pushed to the far edge of
   // a desktop browser viewport.
-  card: { width: "100%", maxWidth: 900, alignSelf: "center", minHeight: 132, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  card: { width: "100%", maxWidth: 900, alignSelf: "center", minHeight: 132, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   cardUnavailable: { opacity: 0.55 },
   info: { flex: 1, minWidth: 0, gap: 6, paddingRight: spacing.xs },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -115,11 +112,13 @@ const styles = StyleSheet.create({
   price: { ...typography.bodyStrong, fontSize: 15 },
   divider: { color: colors.border },
   rating: { ...typography.caption, color: colors.success, fontWeight: "700" },
+  ratingEmpty: { color: colors.muted },
   description: { ...typography.caption, color: colors.muted, lineHeight: 17, marginTop: 1 },
-  actionCol: { width: 120, alignItems: "center" },
-  photo: { width: 112, height: 92, borderRadius: radius.md, backgroundColor: colors.background },
-  controlWrap: { width: 112, height: 34, marginTop: 6, alignItems: "center" },
-  control: { position: "absolute", width: "100%", alignItems: "center" },
+  reviewLink: { ...typography.caption, color: colors.primary, fontWeight: "700" },
+  actionCol: { width: 104, flexShrink: 0, alignItems: "center" },
+  photo: { width: 104, height: 86, borderRadius: radius.md, backgroundColor: colors.background },
+  controlWrap: { position: "relative", width: 104, height: 34, marginTop: 6, alignItems: "center" },
+  control: { position: "absolute", top: 0, left: 0, width: "100%", alignItems: "center" },
   addBtn: {
     backgroundColor: colors.surface,
     borderWidth: 1.5,
@@ -127,7 +126,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingVertical: 8,
     paddingHorizontal: spacing.lg,
-    minWidth: 88,
+    minWidth: 82,
     alignItems: "center",
     shadowColor: "#000",
     shadowOpacity: 0.08,
@@ -142,7 +141,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    width: 100,
+    width: 94,
     height: 34,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,

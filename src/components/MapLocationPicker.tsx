@@ -353,12 +353,6 @@ export function MapLocationPicker({ initialLocation, confirmLabel = "Confirm loc
               fillColor="rgba(255, 107, 53, 0.12)"
               strokeWidth={2}
             />
-            <Marker
-              coordinate={SERVICE_AREA_CENTER}
-              title="Jangareddygudem Bus Stand"
-              description={`Service area center · ${SERVICE_AREA_RADIUS_KM} km radius`}
-              pinColor={colors.primary}
-            />
             {userLocation ? <PulsingDot coordinates={userLocation} /> : null}
             {userLocation ? (
               <Circle

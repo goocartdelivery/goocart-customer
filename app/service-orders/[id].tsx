@@ -272,6 +272,7 @@ export default function ServiceOrderTrackingScreen() {
 
         {finished || cancelled ? (
           <View style={styles.actions}>
+            {finished && !cancelled ? <PrimaryButton label="Rate this service" variant="outline" onPress={() => router.push({ pathname: "/reviews/service/[id]", params: { id: order.id } })} /> : null}
             <PrimaryButton label="Back to activity" onPress={() => router.replace("/(tabs)/activity")} />
             <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/support/[orderId]", params: { orderId: order.id } })} style={styles.linkRow}>
               <Text style={styles.linkText}>Get help with this order</Text>

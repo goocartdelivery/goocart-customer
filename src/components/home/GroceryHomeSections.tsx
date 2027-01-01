@@ -51,11 +51,13 @@ export function GroceryHomeSections({ selectedCategory: _selectedCategory }: Pro
     return products
       .filter((product) => product.mrp && product.mrp > product.price && product.stock > 0)
       .sort((a, b) => ((b.mrp ?? b.price) - b.price) - ((a.mrp ?? a.price) - a.price))
-      .slice(0, 10);
+      // Keep every eligible deal reachable in the horizontal shelf. The
+      // dedicated service screen still provides the full searchable grid.
+      ;
   }, [products]);
   const popularNearYou = useMemo(() => {
     const sorted = [...products].sort(byRatingDesc);
-    return sorted.slice(0, 12);
+    return sorted;
   }, [products]);
 
   const handleViewAll = () => {

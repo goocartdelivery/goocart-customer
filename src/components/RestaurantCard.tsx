@@ -5,6 +5,8 @@ import { colors, radius, spacing, typography } from "@/theme";
 import { RemoteImage } from "@/components/RemoteImage";
 import { Icon } from "@/components/Icon";
 import { restaurantService } from "@/services/RestaurantService";
+import { useLocationStore } from "@/store/useLocationStore";
+import { restaurantDistanceKm } from "@/utils/restaurantDistance";
 
 type Props = {
   restaurant: Restaurant;
@@ -15,6 +17,7 @@ type Props = {
 };
 
 export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFav }: Props) {
+  const customerLocation = useLocationStore((state) => state.selected);
   const [imageUrl, setImageUrl] = useState<string | null>(restaurant.imageUrl);
   const imageRecoveryAttempted = useRef(false);
 
@@ -38,7 +41,8 @@ export function RestaurantCard({ restaurant, onPress, wide, favorite, onToggleFa
   }, [restaurant.id, restaurant.imageUrl]);
 
   const eta = `${restaurant.deliveryTimeMin}–${restaurant.deliveryTimeMax} min`;
-  const distance = Number.isFinite(restaurant.distanceKm) ? `${restaurant.distanceKm.toFixed(1)} km · ` : "";
+  const distanceKm = restaurantDistanceKm(restaurant, customerLocation);
+  const distance = distanceKm != null ? `${distanceKm.toFixed(1)} km · ` : "";
 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.card, wide && styles.cardWide, pressed && styles.pressed]}>

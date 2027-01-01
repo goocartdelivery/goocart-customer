@@ -141,7 +141,6 @@ export default function HomeScreen() {
   // service tabs still switch to their focused experiences below it.
   const [allSelected, setAllSelected] = useState(true);
   const [publishedHomepage, setPublishedHomepage] = useState<PublishedHomepage | null>(null);
-  const productsState = useServiceHomeStore((s) => s.productsState[active] ?? "idle");
 
   useEffect(() => {
     let cancelled = false;
@@ -226,13 +225,10 @@ export default function HomeScreen() {
     : spacing.xxl + ACTIVE_ORDER_BAR_CLEARANCE;
 
   const showFoodSkeleton = config.kind === "food" && foodFeedLoading && !selectedCategory;
-  const homeDataLoading = !locationHydrated || (
-    config.kind === "food"
-      ? foodFeedLoading
-      : config.kind === "products"
-        ? productsState === "idle" || productsState === "loading"
-        : false
-  );
+  // Keep the shell interactive as soon as the cached location is ready. Each
+  // catalogue shelf already owns a compact loading state, so a full-screen
+  // overlay here only made the home page feel slower and hid the discovery UI.
+  const homeDataLoading = !locationHydrated;
 
   return (
     // Top inset is applied on the colored header itself so the theme color
@@ -296,11 +292,14 @@ export default function HomeScreen() {
           onSelectAll={() => setAllSelected(true)}
           onSelectService={() => setAllSelected(false)}
         />
-        <Pressable accessibilityRole="button" onPress={() => router.push("/(tabs)/fresh365")} style={styles.fresh365Entry}>
-          <View style={styles.fresh365Badge}><Text style={styles.fresh365BadgeText}>365</Text></View>
-          <View style={styles.fresh365Copy}><Text style={styles.fresh365Title}>Fresh365 membership</Text><Text style={styles.fresh365Subtitle}>Daily fresh boxes · Gold and Platinum plans</Text></View>
-          <Text style={styles.fresh365Arrow}>›</Text>
-        </Pressable>
+        {/* The primary discovery action stays immediately below the service
+            rail, matching the compact grocery-app pattern and making search
+            available on the aggregate All view as well. */}
+        {allSelected ? (
+          <View style={styles.globalSearchWrap}>
+            <ServiceSearch />
+          </View>
+        ) : null}
         {outOfServiceArea ? (
           <OutOfServiceAreaState />
         ) : (
@@ -326,11 +325,13 @@ export default function HomeScreen() {
               ) : publishedHomepage && !selectedCategory ? (
                 <>
                   <PublishedHomepageSections service={active} components={publishedHomepage.components} />
+                  <OffersSection />
                   {config.kind === "job" ? <JobContent service={active} /> : null}
                 </>
               ) : (
                 <>
                   {!selectedCategory ? <HomeBannerCarousel /> : null}
+                  {!selectedCategory ? <OffersSection /> : null}
                   {!selectedCategory && active === "VEGETABLES" ? <VegetableComboEntry /> : null}
                   {!selectedCategory && config.kind !== "job" ? <ServiceBenefits service={active} /> : null}
                   {config.type === "MART" ? (
@@ -396,6 +397,9 @@ function AllHomeSections({
   return (
     <>
       <HomeBannerCarousel allServices />
+      <HomeEssentialsStrip />
+      <Fresh365EntryCard />
+      <OffersSection />
       <View style={styles.allIntro}>
         <Text style={styles.allIntroTitle}>Everything you need, nearby</Text>
         <Text style={styles.allIntroCopy}>Fresh food, groceries, vegetables, mart essentials and medicines in one place.</Text>
@@ -415,6 +419,39 @@ function AllHomeSections({
       {shelf("MART", "Mart essentials", "Useful things for every room")}
       {shelf("MEDICINE", "Health and wellness", "Everyday care from nearby pharmacies")}
     </>
+  );
+}
+
+function Fresh365EntryCard() {
+  return (
+    <Pressable accessibilityRole="button" onPress={() => router.push("/(tabs)/fresh365")} style={styles.fresh365Entry}>
+      <View style={styles.fresh365Badge}><Text style={styles.fresh365BadgeText}>365</Text></View>
+      <View style={styles.fresh365Copy}><Text style={styles.fresh365Title}>Fresh365 membership</Text><Text style={styles.fresh365Subtitle}>Daily fresh boxes · Gold and Platinum plans</Text></View>
+      <Text style={styles.fresh365Arrow}>›</Text>
+    </Pressable>
+  );
+}
+
+/** Small, glanceable trust/value cards used between search and the first
+ * catalogue shelf. They are intentionally informational; all live products,
+ * prices and availability remain sourced from the sections below. */
+function HomeEssentialsStrip() {
+  const items = [
+    { icon: "⚡", title: "Fast delivery", copy: "From nearby" },
+    { icon: "🥬", title: "Fresh today", copy: "Picked locally" },
+    { icon: "🏷️", title: "Daily offers", copy: "Save on every order" },
+    { icon: "✓", title: "Secure checkout", copy: "Trusted payments" },
+  ];
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.essentialsRow}>
+      {items.map((item) => (
+        <View key={item.title} style={styles.essentialCard}>
+          <View style={styles.essentialIcon}><Text style={styles.essentialIconText}>{item.icon}</Text></View>
+          <Text style={styles.essentialTitle} numberOfLines={1}>{item.title}</Text>
+          <Text style={styles.essentialCopy} numberOfLines={1}>{item.copy}</Text>
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -613,8 +650,6 @@ function FoodContent({
 
       <FoodMenuFeed restaurants={visible} />
 
-      <OffersSection vegOnly={vegOnly} />
-
     </>
   );
 }
@@ -671,8 +706,6 @@ function ProductContent({
         <SectionHeader title={config.type === "VEGETABLES" ? "Fresh vegetable picks" : `${config.tabLabel} picks`} />
         <ProductSection config={config} category={null} />
       </View>
-
-      <OffersSection />
 
       <View style={styles.section}>
         <SectionHeader title={`Top ${config.tabLabel} brands`} />
@@ -739,6 +772,28 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(246,243,240,0.94)",
   },
   scroll: { paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.sm },
+  globalSearchWrap: { paddingHorizontal: spacing.lg, paddingTop: 0, paddingBottom: spacing.xs },
+  essentialsRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
+  essentialCard: {
+    width: 142,
+    minHeight: 84,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: "center",
+    gap: 2,
+    shadowColor: "#1A120B",
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  essentialIcon: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryMuted, marginBottom: 2 },
+  essentialIconText: { fontSize: 15 },
+  essentialTitle: { ...typography.captionStrong, color: colors.text, fontSize: 11 },
+  essentialCopy: { ...typography.caption, color: colors.muted, fontSize: 10 },
   fresh365Entry: { marginHorizontal: spacing.lg, marginTop: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: "#E5F5EB", borderWidth: 1, borderColor: "#A8DAB8", flexDirection: "row", alignItems: "center", gap: spacing.md },
   fresh365Badge: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#12633A", alignItems: "center", justifyContent: "center" },
   fresh365BadgeText: { color: "#D8F5DF", fontWeight: "800", fontSize: 14 },

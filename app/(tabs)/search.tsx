@@ -16,8 +16,12 @@ import { filterSearchByCategory } from "@/utils/foodFilter";
 import { ServiceType } from "@/types";
 import { serviceOrderService, ServiceProductCategory } from "@/services/ServiceOrderService";
 import { useLocationStore } from "@/store/useLocationStore";
+import { serviceMeta } from "@/constants/services";
 
 const EMPTY_RESULTS: SearchResult = { restaurants: [], items: [] };
+const PRODUCT_SERVICE_KEYS: ServiceType[] = ["GROCERY", "VEGETABLES", "MART", "MEDICINE", "MEAT"];
+
+type ServiceSearchHit = Awaited<ReturnType<typeof serviceOrderService.products>>[number] & { serviceKey: ServiceType };
 
 export default function SearchScreen() {
   const location = useLocationStore((s) => s.selected);
@@ -28,6 +32,7 @@ export default function SearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [foodCategories, setFoodCategories] = useState<ServiceProductCategory[]>([]);
+  const [productResults, setProductResults] = useState<ServiceSearchHit[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,6 +134,16 @@ export default function SearchScreen() {
       return;
     }
 
+    // A service-specific search is handled by the product search below. Do
+    // not also call the Food endpoint, which used to mask valid product hits
+    // with a Food network error.
+    if (service && service !== "FOOD") {
+      setResults(EMPTY_RESULTS);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -158,23 +173,40 @@ export default function SearchScreen() {
     };
   }, [query, selectedCategory, service, searchWithFallback]);
 
+  // Search the live, branch-scoped product catalogs as well as Food. The
+  // service client adds the saved latitude/longitude to every request, so a
+  // result can never leak in from another delivery area.
+  useEffect(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) {
+      setProductResults([]);
+      return;
+    }
+    const requested = service && service !== "FOOD" ? [service] : PRODUCT_SERVICE_KEYS;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      Promise.allSettled(requested.map(async (key) => {
+        const rows = await serviceOrderService.products(key);
+        return rows
+          .filter((product) => [product.name, product.description, product.vendorName, product.category, product.unit ?? ""]
+            .some((value) => value.toLowerCase().includes(term)))
+          .map((product) => ({ ...product, serviceKey: key }));
+      })).then((settled) => {
+        if (cancelled) return;
+        setProductResults(settled.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+      });
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, service]);
+
   const commitRecentSearch = useCallback(() => {
     const term = query.trim();
     if (term.length < 2) return;
     void rememberSearch(term);
   }, [query, rememberSearch]);
-
-  // Grocery/Vegetables/Mart/Bike Taxi/Parcel are fully built — they live at
-  // /service/[type] (browsing + checkout, or map-based booking) rather than
-  // in this food-search screen, so a service deep link goes straight there
-  // instead of claiming the service "isn't built yet".
-  useEffect(() => {
-    if (service && service !== "FOOD") {
-      router.replace({ pathname: "/service/[type]", params: { type: service } });
-    }
-  }, [service]);
-
-  if (service && service !== "FOOD") return null;
 
   const goHome = () => {
     if (router.canGoBack()) router.back();
@@ -190,7 +222,8 @@ export default function SearchScreen() {
     !error &&
     results != null &&
     results.restaurants.length === 0 &&
-    results.items.length === 0;
+    results.items.length === 0 &&
+    productResults.length === 0;
   const showResults = !showIdle && !loading && !error && results != null && !showEmpty;
 
   return (
@@ -256,6 +289,27 @@ export default function SearchScreen() {
 
           {showResults ? (
             <>
+              {productResults.length > 0 ? (
+                <View style={styles.resultSection}>
+                  <Text style={styles.resultLabel}>PRODUCTS NEAR YOU</Text>
+                  {productResults.map((product) => (
+                    <Pressable
+                      key={`${product.serviceKey}-${product.id}`}
+                      style={styles.resultRow}
+                      onPress={() => router.push({ pathname: "/service/[type]", params: { type: product.serviceKey, search: product.name } })}
+                    >
+                      <RemoteImage uri={product.imageUrl} fallbackLabel={product.name} style={styles.resultThumb} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={typography.bodyStrong} numberOfLines={1}>{product.name}</Text>
+                        <Text style={typography.caption} numberOfLines={1}>
+                          {product.vendorName || serviceMeta(product.serviceKey).label} · {serviceMeta(product.serviceKey).label} · ₹{product.price}
+                        </Text>
+                        {product.stock <= 0 ? <Text style={styles.outOfStock}>Out of stock</Text> : null}
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
               {results!.restaurants.length > 0 ? (
                 <View style={styles.resultSection}>
                   <Text style={styles.resultLabel}>RESTAURANTS</Text>
@@ -355,4 +409,5 @@ const styles = StyleSheet.create({
   resultRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
   resultThumb: { width: 52, height: 52, borderRadius: radius.sm },
   dishTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  outOfStock: { ...typography.caption, color: colors.muted },
 });
