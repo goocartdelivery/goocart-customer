@@ -80,6 +80,7 @@ export type Fresh365Product = {
   price: number;
   unit?: string;
   stock: number;
+  entitlementGrams?: number | null;
 };
 
 export type Fresh365Calendar = {
